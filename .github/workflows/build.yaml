@@ -19,9 +19,13 @@ jobs:
     outputs:
       dirs: ${{ steps.list.outputs.dirs }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      - name: Checkout (SHA-256 repository; actions/checkout supports only SHA-1)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone -q --no-checkout "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          git fetch -q origin "+${GITHUB_REF}:refs/remotes/origin/ci-ref"
+          git checkout -q FETCH_HEAD
       - id: list
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
@@ -49,7 +53,13 @@ jobs:
       REGISTRY: quay.io/hygorhernane
       PUBLISH: ${{ github.event_name != 'pull_request' }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout (SHA-256 repository; actions/checkout supports only SHA-1)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone -q --no-checkout "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          git fetch -q origin "+${GITHUB_REF}:refs/remotes/origin/ci-ref"
+          git checkout -q FETCH_HEAD
       - name: Read image.yaml
         id: meta
         run: |
