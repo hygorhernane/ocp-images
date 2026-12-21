@@ -1,0 +1,6 @@
+*.tar
+*.sbom.json
+.idea/
+.vscode/
+*.swp
+.DS_Store

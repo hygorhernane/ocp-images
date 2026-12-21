@@ -1,0 +1,36 @@
+# APP_NAME on Red Hat Universal Base Image.
+# Rules: non-root, any UID (OpenShift restricted-v2), group 0 owns writable paths, listen on 8080+.
+ARG BASE_IMAGE=registry.access.redhat.com/ubi9/ubi-minimal:latest
+
+FROM ${BASE_IMAGE}
+
+ARG APP_VERSION=1.0.0
+ARG REVISION=1
+
+LABEL org.opencontainers.image.title="APP_NAME" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="APP_NAME" \
+      version="${APP_VERSION}" \
+      release="${REVISION}" \
+      summary="APP_NAME for OpenShift" \
+      description="APP_NAME packaged to run as non-root with any UID on OpenShift and Kubernetes." \
+      io.k8s.display-name="APP_NAME" \
+      io.openshift.tags="APP_NAME"
+
+# Install only what the app needs at runtime; build tools belong in a builder stage.
+RUN microdnf -y install --nodocs --setopt=install_weak_deps=0 shadow-utils \
+ && microdnf clean all \
+ && useradd -u 1001 -g 0 -d /opt/app -M -s /sbin/nologin app \
+ && mkdir -p /opt/app/data \
+ && chown -R 1001:0 /opt/app \
+ && chmod -R g=u /opt/app
+
+COPY --chown=1001:0 --chmod=0755 rootfs/usr/local/bin/ /usr/local/bin/
+
+WORKDIR /opt/app
+USER 1001
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

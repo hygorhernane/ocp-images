@@ -1,0 +1,8 @@
+# Image metadata, read by hack/build.sh and CI.
+name: APP_NAME                 # quay.io/hygorhernane/APP_NAME
+version: "1.0.0"               # upstream app version
+revision: 1                    # bump to rebuild the same version (base fixes, patches)
+base: registry.access.redhat.com/ubi9/ubi-minimal:latest   # pinned by digest via Renovate
+platforms: [linux/amd64, linux/arm64]
+upstream: https://example.org/APP_NAME
+license: Apache-2.0            # licence of the application

@@ -1,0 +1,116 @@
+name: Build images
+
+on:
+  pull_request:
+    paths: ["apps/**"]
+  push:
+    branches: [main]
+    paths: ["apps/**"]
+  schedule:
+    - cron: "17 4 * * 1"   # weekly rebuild for base image fixes
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  changed:
+    runs-on: ubuntu-latest
+    outputs:
+      dirs: ${{ steps.list.outputs.dirs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: list
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            files=$(git diff --name-only origin/${{ github.base_ref }}...HEAD -- apps)
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            files=$(git diff --name-only ${{ github.event.before }} ${{ github.sha }} -- apps)
+          else
+            files=$(git ls-files apps)
+          fi
+          dirs=$(for f in $files; do d=$(dirname "$f"); while [ "$d" != "." ] && [ ! -f "$d/image.yaml" ]; do d=$(dirname "$d"); done; [ -f "$d/image.yaml" ] && echo "$d"; done | sort -u | jq -R . | jq -cs .)
+          echo "dirs=$dirs" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: changed
+    if: needs.changed.outputs.dirs != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # cosign keyless signing
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: ${{ fromJSON(needs.changed.outputs.dirs) }}
+    env:
+      REGISTRY: quay.io/hygorhernane
+      PUBLISH: ${{ github.event_name != 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read image.yaml
+        id: meta
+        run: |
+          d=${{ matrix.dir }}
+          y(){ python3 -c "import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))[sys.argv[2]])" "$d/image.yaml" "$1"; }
+          echo "name=$(y name)" >> "$GITHUB_OUTPUT"
+          echo "version=$(y version)" >> "$GITHUB_OUTPUT"
+          echo "revision=$(y revision)" >> "$GITHUB_OUTPUT"
+          echo "base=$(y base)" >> "$GITHUB_OUTPUT"
+          echo "platforms=$(python3 -c "import yaml; print(','.join(yaml.safe_load(open('$d/image.yaml'))['platforms']))")" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v3
+      - name: Build
+        id: build
+        uses: redhat-actions/buildah-build@v2
+        with:
+          image: ${{ env.REGISTRY }}/${{ steps.meta.outputs.name }}
+          tags: ${{ steps.meta.outputs.version }}-${{ steps.meta.outputs.revision }} ${{ steps.meta.outputs.version }}
+          platforms: ${{ steps.meta.outputs.platforms }}
+          context: ${{ matrix.dir }}
+          containerfiles: ${{ matrix.dir }}/Containerfile
+          build-args: |
+            BASE_IMAGE=${{ steps.meta.outputs.base }}
+            APP_VERSION=${{ steps.meta.outputs.version }}
+            REVISION=${{ steps.meta.outputs.revision }}
+          oci: true
+      - name: Run like OpenShift (random UID, no capabilities, read-only root)
+        run: |
+          img=${{ env.REGISTRY }}/${{ steps.meta.outputs.name }}:${{ steps.meta.outputs.version }}-${{ steps.meta.outputs.revision }}
+          podman run --rm --platform linux/amd64 --user "$((10000 + RANDOM % 50000)):0" --cap-drop=ALL \
+            --security-opt=no-new-privileges --read-only --tmpfs /tmp "$img" true
+      - name: Scan (fail on fixable critical)
+        run: |
+          img=${{ env.REGISTRY }}/${{ steps.meta.outputs.name }}:${{ steps.meta.outputs.version }}-${{ steps.meta.outputs.revision }}
+          podman save --format oci-archive -o image.tar "$img"
+          docker run --rm -v "$PWD:/w" aquasec/trivy:latest image --input /w/image.tar \
+            --severity CRITICAL --ignore-unfixed --exit-code 1
+      - name: Push
+        if: env.PUBLISH == 'true'
+        id: push
+        uses: redhat-actions/push-to-registry@v2
+        with:
+          image: ${{ steps.build.outputs.image }}
+          tags: ${{ steps.build.outputs.tags }}
+          username: ${{ secrets.QUAY_USERNAME }}
+          password: ${{ secrets.QUAY_PASSWORD }}
+      - uses: sigstore/cosign-installer@v3
+        if: env.PUBLISH == 'true'
+      - uses: anchore/sbom-action@v0
+        if: env.PUBLISH == 'true'
+        with:
+          image: ${{ env.REGISTRY }}/${{ steps.meta.outputs.name }}@${{ steps.push.outputs.digest }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+          upload-artifact: true
+      - name: Sign and attach SBOM
+        if: env.PUBLISH == 'true'
+        env:
+          QUAY_USERNAME: ${{ secrets.QUAY_USERNAME }}
+          QUAY_PASSWORD: ${{ secrets.QUAY_PASSWORD }}
+        run: |
+          ref=${{ env.REGISTRY }}/${{ steps.meta.outputs.name }}@${{ steps.push.outputs.digest }}
+          echo "$QUAY_PASSWORD" | cosign login quay.io -u "$QUAY_USERNAME" --password-stdin
+          cosign sign --yes "$ref"
+          cosign attest --yes --type spdxjson --predicate sbom.spdx.json "$ref"
