@@ -6,7 +6,7 @@ permissions. They are the images used by the Helm charts in [hygorhernane/ocp-ch
 
 > **Status:** the build files of all images are here and tested, on Podman and on OpenShift. The ready-made images are
 > not on Quay yet, and they are not scanned or signed yet. Until then, build them yourself, bases first,
-> for example `hack/build-all.py php/8.5 php-fpm/8.5 matomo-fpm/6`; they end up in Podman as `localhost/ocp/<image>`.
+> for example `hack/build-all.py php/8.5 php-fpm/8.5 matomo-fpm/6.0`; they end up in Podman as `localhost/ocp/<image>`.
 
 - **Runs as any UID.** Non-root, group 0 owns writable paths, so OpenShift's random UIDs (`restricted-v2`) just
   work. Every image is tested with a random UID, no capabilities and a read-only root filesystem.
