@@ -1,0 +1,8 @@
+name: spark
+version: "4.3.0"
+revision: 2
+base: registry.access.redhat.com/hi/openjdk:21-runtime   # Red Hat Hardened Images; builder: 21-runtime-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://spark.apache.org
+license: Apache-2.0
+sha512: 51a2473d09c74b6b755d3c4158275922fe4fed9c3801d9e48ade6083dc03b45693274020fe0fcf2be2a607a6a828f7159f78609ef913049e98c1882d2d0aab5f   # spark-4.3.0-bin-hadoop3.tgz, ASF .sha512; GPG signature checked (key FD3E84942E5E6106235A1D25BD356A9F8740E4FF)

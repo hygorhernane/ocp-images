@@ -1,0 +1,8 @@
+name: homer
+version: "26.12.4"
+revision: 1
+base: quay.io/hygorhernane/nginx:1.26
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/bastienwirtz/homer
+license: Apache-2.0
+sha256: f2016e8f757382c954614e4ce06b5cb4f4a36b0eabc7254f67fe8c91cd3ca64e

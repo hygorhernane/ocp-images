@@ -1,0 +1,20 @@
+#!/bin/sh
+# Writes the settings to /tmp/drawio (the web root links to them) and starts nginx.
+set -eu
+mkdir -p /tmp/drawio
+clean() { case $2 in *[!A-Za-z0-9:/.*\ _-]*) echo "$1 has a character that is not allowed" >&2; exit 1;; esac; }
+clean DRAWIO_BASE_URL "${DRAWIO_BASE_URL:-}"; clean DRAWIO_FRAME_ANCESTORS "${DRAWIO_FRAME_ANCESTORS:-}"
+u=${DRAWIO_BASE_URL:-}; u=${u%/}
+if [ -f /etc/drawio/PreConfig.js ]; then cp /etc/drawio/PreConfig.js /tmp/drawio/PreConfig.js; else
+  { echo "window.DRAWIO_PUBLIC_BUILD = true; window.EXPORT_URL = null; window.DRAWIO_CONFIG = null; window.DRAW_MATH_URL = 'math4/es5';"
+    if [ -n "$u" ]; then echo "window.DRAWIO_BASE_URL = '$u'; window.DRAWIO_SERVER_URL = '$u/'; window.DRAWIO_VIEWER_URL = '$u/js/viewer-static.min.js'; window.DRAWIO_LIGHTBOX_URL = '$u';"
+    else echo "window.DRAWIO_BASE_URL = null; window.DRAWIO_VIEWER_URL = null; window.DRAWIO_LIGHTBOX_URL = null;"; fi
+    echo "urlParams['sync'] = 'manual'; urlParams['db'] = '0'; urlParams['gh'] = '0'; urlParams['tr'] = '0'; urlParams['gapi'] = '0'; urlParams['od'] = '0'; urlParams['gl'] = '0';"
+  } > /tmp/drawio/PreConfig.js
+fi
+cat > /tmp/drawio/headers.conf <<CONF
+add_header X-Content-Type-Options nosniff always;
+add_header Referrer-Policy no-referrer always;
+add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src * data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'self' blob:; frame-ancestors 'self' ${DRAWIO_FRAME_ANCESTORS:-}" always;
+CONF
+exec "$@"

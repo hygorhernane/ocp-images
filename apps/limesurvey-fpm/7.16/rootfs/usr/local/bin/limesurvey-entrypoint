@@ -1,0 +1,48 @@
+#!/usr/bin/php
+<?php
+// Kubernetes adds <SERVICE>_PORT=tcp://<ip>:<port> for every Service in the namespace ("service links"). A Service
+// named like one of the settings (drupal-db -> DRUPAL_DB_PORT, redis -> REDIS_PORT, db -> DB_PORT) would override it,
+// so drop exactly those variables: a tcp:// value whose <NAME>_PORT_<port>_TCP partner Kubernetes sets with it.
+function oc_clean_env(): array {
+    $env = getenv();
+    foreach ($env as $k => $v) {
+        if (str_ends_with($k, '_PORT') && preg_match('#^(tcp|udp|sctp)://[0-9A-Fa-f.:\[\]]+:([0-9]+)$#', $v, $m)
+            && isset($env[$k . '_' . $m[2] . '_' . strtoupper($m[1])])) {
+            unset($env[$k]);
+        }
+    }
+    return $env;
+}
+umask(0002);   // new files and folders group-writable: OpenShift runs us as a random UID in group 0
+// Prepares /var/limesurvey on a fresh volume (any UID, group 0), then runs the command.
+$d = "/var/limesurvey";
+foreach (["config", "tmp/assets", "tmp/runtime", "tmp/upload", "upload"] as $sub) {
+    if (!is_dir("$d/$sub")) { mkdir("$d/$sub", 0775, true); }
+}
+// Seed the upload folder once with LimeSurvey's default themes and files.
+if (!file_exists("$d/upload/.seeded")) {
+    $src = "/usr/share/limesurvey/upload";
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($src, FilesystemIterator::SKIP_DOTS),
+                                        RecursiveIteratorIterator::SELF_FIRST);
+    foreach ($it as $f) {
+        $dst = "$d/upload/" . substr($f->getPathname(), strlen($src) + 1);
+        if ($f->isDir()) { if (!is_dir($dst)) { mkdir($dst, 0775, true); } }
+        else { copy($f->getPathname(), $dst); @chmod($dst, 0664); }
+    }
+    touch("$d/upload/.seeded");
+}
+
+// Replace this process with the command (no shell in the image).
+function run(array $cmd): never {
+    $bin = $cmd[0] ?? "";
+    if ($bin !== "" && $bin[0] !== "/") {
+        foreach (explode(":", getenv("PATH") ?: "/usr/local/bin:/usr/bin:/usr/sbin") as $dir) {
+            if (is_executable("$dir/$bin")) { $bin = "$dir/$bin"; break; }
+        }
+    }
+    pcntl_exec($bin, array_slice($cmd, 1), oc_clean_env());
+    fwrite(STDERR, "cannot run: " . ($cmd[0] ?? "(none)") . "\n");
+    exit(127);
+}
+
+run(array_slice($argv, 1));

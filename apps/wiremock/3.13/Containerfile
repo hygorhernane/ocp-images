@@ -1,0 +1,38 @@
+# WireMock 3.13.3: mock server for HTTP APIs.
+# The project's own release (SHA-256 pinned) on Red Hat's hardened OpenJDK 21. No shell, no package manager. Runs
+# as any UID with a read-only root; data in /home/wiremock.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=3.13.3
+ARG APP_SHA256=baf145ab716e450b541d29e991d15bd9d54a413ef443c526b0db1298cef6b5ac
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://repo1.maven.org/maven2/org/wiremock/wiremock-standalone/${APP_VERSION}/wiremock-standalone-${APP_VERSION}.jar"; echo "$APP_SHA256  app.dl" | sha256sum -c -; \
+    mkdir -p /rootfs/opt/wiremock; install -m 0644 app.dl /rootfs/opt/wiremock/wiremock.jar; \
+    mkdir -p /rootfs/home/wiremock; chgrp 0 /rootfs/home/wiremock; chmod 0775 /rootfs/home/wiremock
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=3.13.3
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="wiremock" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="WireMock ${APP_VERSION} on Red Hat's hardened OpenJDK 21, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="wiremock" version="${APP_VERSION}" release="${REVISION}" \
+      summary="WireMock ${APP_VERSION}, mock server for HTTP APIs" \
+      description="WireMock on Red Hat's hardened OpenJDK 21. No package manager, runs as any UID." \
+      io.k8s.display-name="WireMock ${APP_VERSION}" \
+      io.openshift.tags="wiremock,testing,api" \
+      io.openshift.expose-services="8080:http"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC
+VOLUME /home/wiremock
+EXPOSE 8080
+USER 65532
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/opt/wiremock/wiremock.jar"]
+CMD ["--port", "8080", "--root-dir", "/home/wiremock", "--disable-banner"]

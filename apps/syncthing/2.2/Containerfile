@@ -1,0 +1,46 @@
+# Syncthing 2.2.0: keeps folders the same on several computers.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /var/syncthing.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip xz unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=2.2.0
+ARG SHA256_AMD64=7482a95771c7ac7adf1b59dd1c471ca11ab54387c35557a209d09a7b363dcda4
+ARG SHA256_ARM64=b318c3e4952685cc339587a5039a704e5f6c74fe39dd734b5623306f83ae4a36
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/syncthing; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/syncthing/syncthing/releases/download/v${APP_VERSION}/syncthing-linux-amd64-v${APP_VERSION}.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/syncthing/syncthing/releases/download/v${APP_VERSION}/syncthing-linux-arm64-v${APP_VERSION}.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/syncthing-linux-${TARGETARCH}-v${APP_VERSION}/syncthing" /rootfs/usr/local/bin/syncthing; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/syncthing/ \;; \
+    mkdir -p /rootfs/var/syncthing; chmod 0775 /rootfs/var/syncthing
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=2.2.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="syncthing" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Syncthing ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MPL-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="syncthing" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Syncthing ${APP_VERSION}, keeps folders the same on several computers" \
+      description="The Syncthing release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Syncthing ${APP_VERSION}" \
+      io.openshift.tags="syncthing,files,sync,backup" \
+      io.openshift.expose-services="8384:http,22000:sync"
+ENV STHOMEDIR=/var/syncthing/config STGUIADDRESS=0.0.0.0:8384 STNOUPGRADE=1 HOME=/var/syncthing TZ=UTC
+VOLUME /var/syncthing
+EXPOSE 8384 22000
+USER 65532
+ENTRYPOINT ["/usr/local/bin/syncthing"]
+CMD ["serve", "--no-browser"]

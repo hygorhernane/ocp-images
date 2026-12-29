@@ -1,0 +1,40 @@
+#!/usr/bin/php
+<?php
+// Create osTicket's database with osTicket's own installer, when it does not exist yet.
+umask(0002);
+function env(string $k, ?string $default = null): string {
+    $v = getenv($k);
+    if ($v !== false && $v !== '') { return $v; }
+    if ($default === null) { fwrite(STDERR, "$k is required\n"); exit(2); }
+    return $default;
+}
+// Run one of the app's own commands (no shell in the image) and return what it printed.
+function run(array $cmd, string $cwd, bool $check = true): string {
+    $p = proc_open($cmd, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => STDERR], $pipes, $cwd);
+    $out = stream_get_contents($pipes[1]); $rc = proc_close($p);
+    if ($check && $rc !== 0) { fwrite(STDERR, substr(trim(strip_tags($out)), -3000) . "\nfailed: " . basename($cmd[1] ?? $cmd[0]) . " (exit $rc)\n"); exit(1); }
+    return $out;
+}
+
+if (strlen(env('OSTICKET_SECRET_SALT')) < 16) { fwrite(STDERR, "OSTICKET_SECRET_SALT: 16 characters or more\n"); exit(2); }
+$host = env('OSTICKET_DB_HOST'); $prefix = env('OSTICKET_DB_PREFIX', 'ost_'); [$h, $p] = array_pad(explode(':', $host), 2, '3306'); $db = null;
+for ($i = 0; !$db; $i++) {   // the database may still be starting
+    try { $db = new PDO("mysql:host=$h;port=$p;dbname=" . env('OSTICKET_DB_NAME'), env('OSTICKET_DB_USER'), env('OSTICKET_DB_PASSWORD')); }
+    catch (PDOException $e) { if ($i >= 60) { fwrite(STDERR, $e->getMessage() . "\n"); exit(1); } sleep(2); }
+}
+try { $ok = $db->query("SELECT value FROM `{$prefix}config` WHERE `key` = 'helpdesk_url' LIMIT 1")->fetchColumn(); } catch (PDOException $e) { $ok = false; }
+if ($ok) { echo "the database exists\n"; exit(0); }
+$db = null; $pass = env('OSTICKET_ADMIN_PASSWORD');
+$vars = ['name' => env('OSTICKET_TITLE', 'Service desk'), 'helpdesk_url' => env('OSTICKET_URL'), 'email' => env('OSTICKET_EMAIL'),
+         'fname' => env('OSTICKET_ADMIN_FIRSTNAME', 'Service'), 'lname' => env('OSTICKET_ADMIN_LASTNAME', 'Administrator'), 'admin_email' => env('OSTICKET_ADMIN_EMAIL'),
+         'username' => env('OSTICKET_ADMIN_USER'), 'passwd' => $pass, 'passwd2' => $pass, 'prefix' => $prefix, 'dbhost' => $host,
+         'dbname' => env('OSTICKET_DB_NAME'), 'dbuser' => env('OSTICKET_DB_USER'), 'dbpass' => env('OSTICKET_DB_PASSWORD'), 'lang_id' => env('OSTICKET_LANGUAGE', 'en_US'), 'timezone' => env('TZ', 'UTC')];
+define('SECRET_SALT', env('OSTICKET_SECRET_SALT'));
+$_SERVER += ['HTTP_HOST' => 'localhost', 'REMOTE_ADDR' => '127.0.0.1', 'HTTP_ACCEPT_LANGUAGE' => 'en', 'SERVER_NAME' => 'localhost', 'REQUEST_URI' => '/setup/'];
+error_reporting(E_ERROR | E_PARSE); chdir('/usr/share/osticket/setup');
+file_put_contents('/tmp/ost-config.php', "<?php\n");   // the installer writes a settings file; ours comes from the environment
+require 'setup.inc.php'; require_once INC_DIR . 'class.installer.php';
+echo "creating the database\n"; $installer = new Installer('/tmp/ost-config.php');
+$done = $installer->install($vars); @unlink('/tmp/ost-config.php');
+if (!$done) { foreach ($installer->getErrors() as $k => $e) { fwrite(STDERR, "$k: " . strip_tags((string) $e) . "\n"); } exit(1); }
+echo "done\n";

@@ -1,0 +1,57 @@
+# Healthchecks 5.1: tells you when a backup or another planned job did not run, on Red Hat's hardened Python 3.13.
+# The project's source (SHA-256 pinned) with its own pinned requirements, served by Gunicorn. No shell, no package
+# manager; runs as any UID with a read-only root. The data is in the database.
+ARG PY_RELEASE=3.13
+ARG BASE_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG PY_RELEASE
+ARG APP_VERSION=5.1
+ARG APP_SHA256=368fe3abbaaa9d47b8505093667d7a9398c6395bc5fc10611b27721a86d97824
+ARG GUNICORN_VERSION=27.0.1
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 gcc tar gzip findutils "python${PY_RELEASE}-devel-$(rpm -q --qf %{version} python${PY_RELEASE})" libpq-devel libcurl-devel openssl-devel libffi-devel && dnf clean all
+RUN set -eux; python${PY_RELEASE} -m venv /opt/venv; /opt/venv/bin/pip install --no-cache-dir --upgrade pip; \
+    curl -fsSL -o /tmp/h.tgz "https://github.com/healthchecks/healthchecks/archive/refs/tags/v${APP_VERSION}.tar.gz"; echo "$APP_SHA256  /tmp/h.tgz" | sha256sum -c -; \
+    mkdir /opt/healthchecks; tar -xzf /tmp/h.tgz -C /opt/healthchecks --strip-components=1; cd /opt/healthchecks; \
+    /opt/venv/bin/pip install --no-cache-dir -r requirements.txt "psycopg[c]" minio==7.2.20 "gunicorn==${GUNICORN_VERSION}"; cp docker/gunicorn.conf.py /opt/venv/; \
+    rm -rf .github docker stuff search.db requirements-dev.txt mypy.ini; \
+    DEBUG=False SECRET_KEY=build-only /opt/venv/bin/python manage.py collectstatic --noinput; DEBUG=False SECRET_KEY=build-only /opt/venv/bin/python manage.py compress; \
+    chmod -R a+rX,go-w /opt/healthchecks; /opt/venv/bin/pip freeze > /opt/venv/requirements.txt; /opt/venv/bin/pip uninstall -y pip; find /opt/venv /opt/healthchecks -name __pycache__ -prune -exec rm -rf {} +
+
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install libpq libcurl; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf; \
+    for p in bash coreutils coreutils-single coreutils-common grep sed findutils gnulib-l10n; do \
+      ! rpm --root /rootfs -q "$p" >/dev/null 2>&1 || rpm --root /rootfs -e --nodeps --noscripts "$p"; \
+    done; \
+    cp -a /opt/venv /opt/healthchecks /rootfs/opt/
+RUN set -eux; ! find /rootfs \( -path '*/bin/sh' -o -path '*/bin/bash' -o -path '*/bin/dnf*' -o -path '*/bin/microdnf' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=5.1
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="healthchecks" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Healthchecks ${APP_VERSION} on Red Hat's hardened Python 3.13, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="BSD-3-Clause" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="healthchecks" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Healthchecks ${APP_VERSION}, tells you when a planned job did not run" \
+      description="Healthchecks on Red Hat's hardened Python 3.13. No package manager, runs as any UID." \
+      io.k8s.display-name="Healthchecks ${APP_VERSION}" \
+      io.openshift.tags="healthchecks,cron,monitoring" \
+      io.openshift.expose-services="8000:http"
+ENV PATH=/opt/venv/bin:/usr/local/bin:/usr/bin PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 LANG=C.UTF-8 TZ=UTC HOME=/tmp DEBUG=False USE_GZIP_MIDDLEWARE=True DB=postgres DB_NAME=healthchecks GUNICORN_WORKERS=2
+WORKDIR /opt/healthchecks
+EXPOSE 8000
+USER 65532
+ENTRYPOINT []
+CMD ["gunicorn", "--config", "/opt/venv/gunicorn.conf.py", "hc.wsgi:application"]

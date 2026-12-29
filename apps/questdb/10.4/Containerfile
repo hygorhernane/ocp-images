@@ -1,0 +1,46 @@
+# QuestDB 10.4.0: time series database with SQL.
+# The project's own release (SHA-256 pinned) on Red Hat's hardened OpenJDK 25. Adds only the C++ library it needs.
+# No shell, no package manager. Runs as any UID with a read-only root; data in /var/lib/questdb.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:25-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:25-runtime-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=10.4.0
+ARG APP_SHA256=cd3705c576ccb25ed6140eb44e8887b0e4eec42ba9f4040569fcb00cd6ea04f9
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      libstdc++; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf* /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://github.com/questdb/questdb/releases/download/${APP_VERSION}/questdb-${APP_VERSION}-no-jre-bin.tar.gz"; echo "$APP_SHA256  app.dl" | sha256sum -c -; \
+    mkdir app; tar -xzf app.dl -C app --strip-components=1; mkdir -p /rootfs/opt/questdb; install -m 0644 app/questdb.jar /rootfs/opt/questdb/; \
+    mkdir -p /rootfs/var/lib/questdb; chgrp 0 /rootfs/var/lib/questdb; chmod 0775 /rootfs/var/lib/questdb
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=10.4.0
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="questdb" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="QuestDB ${APP_VERSION} on Red Hat's hardened OpenJDK 25, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="questdb" version="${APP_VERSION}" release="${REVISION}" \
+      summary="QuestDB ${APP_VERSION}, time series database with SQL" \
+      description="QuestDB on Red Hat's hardened OpenJDK 25. No package manager, runs as any UID." \
+      io.k8s.display-name="QuestDB ${APP_VERSION}" \
+      io.openshift.tags="questdb,timeseries,database" \
+      io.openshift.expose-services="9000:http,8812:pgwire,9009:ilp,9003:health"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC JAVA_HOME=/usr/lib/jvm/java-25-openjdk PATH=/usr/local/bin:/usr/bin QDB_PACKAGE=docker QDB_TELEMETRY_ENABLED=false QDB_METRICS_ENABLED=true
+VOLUME /var/lib/questdb
+EXPOSE 9000 8812 9009 9003
+USER 65532
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "--add-opens", "java.base/java.lang=ALL-UNNAMED", "--add-exports", "java.base/jdk.internal.vm=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow", "--enable-native-access=ALL-UNNAMED", "-Dcontainerized=true", "-XX:+UseParallelGC", "-cp", "/opt/questdb/questdb.jar", "io.questdb.ServerMain", "-d", "/var/lib/questdb"]

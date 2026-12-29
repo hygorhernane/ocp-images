@@ -1,0 +1,43 @@
+# Memcached exporter 0.18.0: Prometheus metrics of Memcached.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; keeps nothing on disk.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip xz unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=0.18.0
+ARG SHA256_AMD64=a8138e95dcd7ab2681b825fd77f365ce3378f99a107fb493bbdca80fc2dc92f8
+ARG SHA256_ARM64=1dd7aa32b81d6729d8fc00a31d10d8c49e20cb2bee7d35497c04cce7634b5dd2
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/memcached-exporter; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/prometheus/memcached_exporter/releases/download/v${APP_VERSION}/memcached_exporter-${APP_VERSION}.linux-amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/prometheus/memcached_exporter/releases/download/v${APP_VERSION}/memcached_exporter-${APP_VERSION}.linux-arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/memcached_exporter-${APP_VERSION}.linux-${TARGETARCH}/memcached_exporter" /rootfs/usr/local/bin/memcached_exporter; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/memcached-exporter/ \;
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=0.18.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="memcached-exporter" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Memcached exporter ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="memcached-exporter" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Memcached exporter ${APP_VERSION}, Prometheus metrics of Memcached" \
+      description="The Memcached exporter release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Memcached exporter ${APP_VERSION}" \
+      io.openshift.tags="memcached,prometheus,exporter" \
+      io.openshift.expose-services="9150:http"
+ENV HOME=/tmp TZ=UTC
+EXPOSE 9150
+USER 65532
+ENTRYPOINT ["/usr/local/bin/memcached_exporter"]

@@ -1,0 +1,9 @@
+name: ntfy
+version: "2.40.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://ntfy.sh
+license: Apache-2.0 OR GPL-2.0
+sha256_amd64: bd35242484a6603988a1cde2a456275b7d28dabdf1ae2d87ef95e9bdc9555879   # the project's own checksum list
+sha256_arm64: 0285621249b7e2539a7d0df96c34c73cc324dd7bbba2bb188883077832e37df8

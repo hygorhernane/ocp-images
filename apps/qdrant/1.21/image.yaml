@@ -1,0 +1,10 @@
+name: qdrant
+version: "1.21.0"
+revision: 2
+base: registry.access.redhat.com/hi/core-runtime:2.43-builder   # builder only; the image is a new root of Hummingbird packages
+platforms: [linux/amd64, linux/arm64]
+upstream: https://qdrant.tech
+license: Apache-2.0
+sha256_amd64: 77c84ab3fea38257456df2da6a3d5e0579d4d710310df3fbd2137ff671ec7438   # GitHub release asset digest
+sha256_arm64: dbd156b5242d99c132e29bf51d23fa54e2aa6dc6cb8efdb3d203703a201a1556   # musl build (upstream ships no arm64 glibc build)
+web_ui: "v0.2.22 sha256 03065a1117372609a0c12784c863138267721a74979eb69271627b7053b969eb"

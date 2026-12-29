@@ -1,0 +1,47 @@
+# Dgraph 25.5.2: graph database with GraphQL.
+# The project's own release program (checksum pinned per architecture) on Red Hat's minimal hardened base
+# (hi/core-runtime: glibc, certificates and time zones). No shell, no package manager. Runs as any UID with a
+# read-only root; data in /dgraph.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip xz unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=25.5.2
+ARG SHA256_AMD64=663bbbe57f26dd58412a8fc27d7496f61dc6872fb033c2fe552094a0c017052d
+ARG SHA256_ARM64=f8ddd9d2fce82348c33a7aa5311509deb25fd76a6f0999a0077adc76a21341e0
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/dgraph; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/dgraph-io/dgraph/releases/download/v${APP_VERSION}/dgraph-linux-amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/dgraph-io/dgraph/releases/download/v${APP_VERSION}/dgraph-linux-arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/dgraph" /rootfs/usr/local/bin/dgraph; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/dgraph/ \;; \
+    mkdir -p /rootfs/dgraph; chmod 0775 /rootfs/dgraph
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=25.5.2
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="dgraph" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Dgraph ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="dgraph" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Dgraph ${APP_VERSION}, graph database with GraphQL" \
+      description="The Dgraph release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Dgraph ${APP_VERSION}" \
+      io.openshift.tags="dgraph,graph,graphql,database" \
+      io.openshift.expose-services="8080:http,9080:grpc,5080:zero,6080:zero-http"
+ENV HOME=/tmp TZ=UTC
+WORKDIR /dgraph
+VOLUME /dgraph
+EXPOSE 8080 9080 5080 6080
+USER 65532
+ENTRYPOINT ["/usr/local/bin/dgraph"]
+CMD ["alpha", "--my=127.0.0.1:7080", "--zero=127.0.0.1:5080", "--telemetry=reports=false;sentry=false;"]

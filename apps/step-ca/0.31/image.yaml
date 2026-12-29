@@ -1,0 +1,9 @@
+name: step-ca
+version: "0.31.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://smallstep.com/certificates/
+license: Apache-2.0
+sha256_amd64: becdf68fc6c6385db0c9f3f896884a98e17eae0ad860f1d03267d07fea72cfe3   # the project's own checksum list
+sha256_arm64: 818dccab2fd53a8dd1a64cf84aba31a4fa9758f6fc6d5f28c6644fc84d8715e9

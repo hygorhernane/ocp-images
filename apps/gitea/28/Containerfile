@@ -1,0 +1,59 @@
+# gitea: Gitea (self-hosted Git service) on Red Hat's hardened git image (Red Hat Hardened Images).
+# The official, signed Gitea binary (checksum pinned per architecture), plus GnuPG for commit signing.
+# Gitea's own SSH server and LFS server are used, so there is no OpenSSH. Runs as any UID; read-only root;
+# all state (config, repositories, LFS, attachments, SQLite if used) lives in /var/lib/gitea.
+# Red Hat's git image keeps bash on purpose: git and Gitea's repository hooks need it.
+ARG GIT_RELEASE=2.56.1
+ARG BASE_IMAGE=registry.access.redhat.com/hi/git:${GIT_RELEASE}
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/git:${GIT_RELEASE}-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=28.5.0
+ARG TARGETARCH=amd64
+ARG SHA256_AMD64=0f42727ad4b1ead8183b4dc73e6c5163a8c95ecb4317e766e6548cd81dc2c78b
+ARG SHA256_ARM64=1823472792c101c23fb2c3241a62a1b49d1f18774762e6a8f3da522fa8090afe
+USER 0
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install gnupg2 tzdata ca-certificates; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf; \
+    case "$TARGETARCH" in amd64) sum=$SHA256_AMD64 ;; arm64) sum=$SHA256_ARM64 ;; *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o /rootfs/usr/local/bin/gitea "https://github.com/go-gitea/gitea/releases/download/v${APP_VERSION}/gitea-${APP_VERSION}-linux-${TARGETARCH}"; \
+    echo "$sum  /rootfs/usr/local/bin/gitea" | sha256sum -c -; \
+    chmod 0755 /rootfs/usr/local/bin/gitea
+COPY rootfs/ /rootfs/
+RUN set -eux; \
+    chmod 0755 /rootfs/usr/local/bin/gitea-entrypoint; \
+    mkdir -p /rootfs/var/lib/gitea; chgrp -R 0 /rootfs/var/lib/gitea; chmod -R g=u /rootfs/var/lib/gitea; \
+    chroot /rootfs /usr/local/bin/gitea --version; \
+    ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=28.5.0
+ARG REVISION=2
+COPY --from=builder /rootfs/ /
+
+LABEL org.opencontainers.image.title="gitea" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Gitea ${APP_VERSION} on Red Hat's hardened git image" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="gitea" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Gitea ${APP_VERSION}, self-hosted Git service" \
+      description="Official Gitea binary on Red Hat Hardened Images git, with GnuPG. Built-in SSH and LFS servers. No package manager, runs as any UID." \
+      io.k8s.display-name="Gitea ${APP_VERSION}" \
+      io.openshift.tags="gitea,git,scm" \
+      io.openshift.expose-services="3000:http,2222:ssh"
+
+ENV HOME=/var/lib/gitea/home GITEA_WORK_DIR=/var/lib/gitea GITEA_CUSTOM=/var/lib/gitea/custom \
+    GITEA_APP_INI=/var/lib/gitea/custom/conf/app.ini LANG=C.UTF-8 TZ=UTC
+WORKDIR /var/lib/gitea
+VOLUME /var/lib/gitea
+EXPOSE 3000 2222
+USER 65532
+ENTRYPOINT ["/usr/local/bin/gitea-entrypoint"]
+CMD ["web"]

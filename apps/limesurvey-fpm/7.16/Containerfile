@@ -1,0 +1,54 @@
+# LimeSurvey on our hardened php-fpm 8.5 (Red Hat Hardened Images: no shell, no package manager). Serves FastCGI on port 9000; nginx sits in front.
+# Code is read-only. What LimeSurvey writes (upload/, tmp/, and the security.php keys and allowed_hosts.php it
+# makes at install) is linked to /var/limesurvey, a volume; the first start fills it with the default upload content.
+ARG BASE_IMAGE=quay.io/hygorhernane/php-fpm:8.5.14
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG APP_VERSION
+ARG APP_SHA256
+# LimeSurvey tags are <version>+<build>; image tags can't hold '+', so the build number sits here.
+ARG UPSTREAM_BUILD=261221
+RUN microdnf -y install tar gzip && microdnf clean all
+WORKDIR /src
+# Dev files are removed; node_modules stays, because LimeSurvey serves browser libraries (jQuery, charts) from it.
+RUN set -eux; \
+    test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; exit 1; }; \
+    curl -fsSL -o ls.tgz "https://github.com/LimeSurvey/LimeSurvey/archive/refs/tags/${APP_VERSION}%2B${UPSTREAM_BUILD}.tar.gz"; \
+    echo "${APP_SHA256}  ls.tgz" | sha256sum -c -; \
+    mkdir ls && tar -xzf ls.tgz -C ls --strip-components=1 && rm ls.tgz; \
+    cd ls; rm -rf docs open-api-gen.php .claude .codespellrc .npmrc; \
+    mkdir -p /src/default && mv upload /src/default/upload; \
+    rm -rf tmp; \
+    ln -s /var/limesurvey/upload upload; ln -s /var/limesurvey/tmp tmp; \
+    ln -s /var/limesurvey/config/security.php application/config/security.php; \
+    ln -s /var/limesurvey/config/allowed_hosts.php application/config/allowed_hosts.php; \
+    chmod -R u=rwX,g=rX,o=rX /src/ls /src/default
+COPY config.php /src/ls/application/config/config.php
+RUN install -d -m 2775 /out/var/limesurvey
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=1
+COPY --from=fetch --chown=0:0 /src/ls/ /var/www/html/
+COPY --from=fetch --chown=0:0 /src/default/upload/ /usr/share/limesurvey/upload/
+COPY rootfs/ /
+# The base has no shell: the data folder is made in the fetch stage and copied in (group 0, group-writable).
+COPY --from=fetch --chown=65532:0 /out/var/ /var/
+USER 65532
+
+LABEL org.opencontainers.image.title="limesurvey-fpm" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="LimeSurvey ${APP_VERSION} (PHP-FPM) for OpenShift and Kubernetes" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="GPL-2.0-or-later" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="limesurvey-fpm" version="${APP_VERSION}" release="${REVISION}" \
+      summary="LimeSurvey ${APP_VERSION}" \
+      description="LimeSurvey ${APP_VERSION} surveys, on hardened PHP-FPM 8.5 (no shell, no package manager). Configured by environment variables; data in /var/limesurvey." \
+      io.k8s.display-name="LimeSurvey ${APP_VERSION} (PHP-FPM)" \
+      io.openshift.expose-services="9000:fastcgi" \
+      io.openshift.tags="limesurvey,survey,forms,php"
+
+VOLUME /var/limesurvey
+ENTRYPOINT ["/usr/local/bin/limesurvey-entrypoint"]
+CMD ["/usr/sbin/php-fpm", "--nodaemonize", "--fpm-config", "/etc/php-fpm.conf"]

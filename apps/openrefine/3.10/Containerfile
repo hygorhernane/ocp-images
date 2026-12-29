@@ -1,0 +1,40 @@
+# OpenRefine 3.10.1: cleans and converts tables: good before publishing open data.
+# The project's own release (SHA-256 pinned) on Red Hat's hardened OpenJDK 21. No shell, no package manager. Runs
+# as any UID with a read-only root; data in /data.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=3.10.1
+ARG APP_SHA256=806e38e415fa98c2dee400de575992514557a4e37e82c670b7cd2e34d667c4ba
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://github.com/OpenRefine/OpenRefine/releases/download/${APP_VERSION}/openrefine-linux-${APP_VERSION}.tar.gz"; echo "$APP_SHA256  app.dl" | sha256sum -c -; \
+    mkdir -p /rootfs/opt/openrefine; tar -xzf app.dl -C /rootfs/opt/openrefine --strip-components=1; rm -f /rootfs/opt/openrefine/refine /rootfs/opt/openrefine/refine.ini; sed -i -e "s/[$]VERSION/$APP_VERSION/" -e "s/[$]REVISION/release/" /rootfs/opt/openrefine/webapp/WEB-INF/web.xml; chmod -R a+rX,go-w /rootfs/opt/openrefine; \
+    mkdir -p /rootfs/data; chgrp 0 /rootfs/data; chmod 0775 /rootfs/data
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=3.10.1
+ARG REVISION=2
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="openrefine" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="OpenRefine ${APP_VERSION} on Red Hat's hardened OpenJDK 21, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="BSD-3-Clause" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="openrefine" version="${APP_VERSION}" release="${REVISION}" \
+      summary="OpenRefine ${APP_VERSION}, cleans and converts tables: good before publishing open data" \
+      description="OpenRefine on Red Hat's hardened OpenJDK 21. No package manager, runs as any UID." \
+      io.k8s.display-name="OpenRefine ${APP_VERSION}" \
+      io.openshift.tags="openrefine,data,open-data" \
+      io.openshift.expose-services="3333:http"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC
+WORKDIR /opt/openrefine
+VOLUME /data
+EXPOSE 3333
+USER 65532
+# queue.size: Jetty takes one thread for every second processor, and OpenRefine's default of 30 leaves none for requests on
+# a node with 56 processors: it starts and never answers
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-cp", "/opt/openrefine/server/target/lib/*", "-Djava.awt.headless=true", "-Drefine.headless=true", "-Drefine.data_dir=/data", "-Drefine.webapp=/opt/openrefine/webapp", "-Drefine.interface=0.0.0.0", "-Drefine.port=3333", "-Drefine.queue.size=200", "-Drefine.queue.max_size=400", "-Drefine.host=*", "-Dpython.path=/opt/openrefine/webapp/extensions/jython/module/MOD-INF/lib/jython", "-Dpython.cachedir=/tmp/jython", "com.google.refine.Refine"]

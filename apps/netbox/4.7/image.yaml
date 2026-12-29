@@ -1,0 +1,8 @@
+name: netbox
+version: "4.7.8"
+revision: 1
+base: registry.access.redhat.com/hi/python:3.13   # builder: 3.13-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://netboxlabs.com/oss/netbox/
+license: Apache-2.0
+sha256: fd9f80df56e7612cac03709eb6ca53db2af6e0c8edd63a85be27f9e1b7bb6f03   # GitHub tag archive

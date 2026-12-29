@@ -1,0 +1,8 @@
+name: wiki-js
+version: "3.13.0"
+revision: 1
+base: registry.access.redhat.com/hi/nodejs:26   # builder: nodejs:26-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://js.wiki
+license: AGPL-3.0-only
+sha256: ef74c2e2f9aebeb5dae7a64a629dbbad6ba3653e5c9606d3000657272ebb0ce2

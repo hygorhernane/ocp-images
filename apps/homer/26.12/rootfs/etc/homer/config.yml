@@ -1,0 +1,14 @@
+---
+# Example page: mount your own config.yml over /etc/homer.
+title: "Services"
+subtitle: "Example"
+header: true
+footer: false
+connectivityCheck: false
+services:
+  - name: "Start here"
+    icon: "fas fa-circle-info"
+    items:
+      - name: "How to change this page"
+        subtitle: "Mount your own config.yml in /etc/homer"
+        url: "https://github.com/bastienwirtz/homer/blob/main/docs/configuration.md"

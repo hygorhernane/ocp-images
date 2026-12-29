@@ -1,0 +1,33 @@
+#!/bin/bash
+# Prepare OpenSearch's configuration in /tmp (the image is read-only), then start it.
+#  - files of the image's config folder, or of the volume mounted over it, are copied first
+#  - variables with a dot in the name (cluster.name, discovery.type) become settings, as in the official image
+#  - without certificates of your own, OPENSEARCH_INITIAL_ADMIN_PASSWORD sets up the demo certificates (tests only)
+set -euo pipefail
+umask 0007
+if [ $# -gt 0 ] && [ "$1" != opensearch ] && [ "${1:0:1}" != - ]; then exec "$@"; fi
+[ "${1:-}" = opensearch ] && shift
+export OPENSEARCH_PATH_CONF=/tmp/opensearch-config
+rm -rf "$OPENSEARCH_PATH_CONF"; mkdir -p "$OPENSEARCH_PATH_CONF" /tmp/opensearch-logs
+cp -rL "$OPENSEARCH_HOME/config/." "$OPENSEARCH_PATH_CONF/"; chmod -R u+rwX,go-rwx "$OPENSEARCH_PATH_CONF"
+yml=$OPENSEARCH_PATH_CONF/opensearch.yml
+opts=()
+while IFS='=' read -r -d '' k v; do
+  if [[ $k =~ ^[a-z0-9_]+\.[a-z0-9_.]+$ && -n $v ]]; then opts+=("-E$k=$v"); fi
+done < /proc/self/environ
+grep -qE '^network.host:' "$yml" || [ -n "$(printf '%s\n' "${opts[@]:-}" | grep '^-Enetwork.host=' || true)" ] || opts+=(-Enetwork.host=0.0.0.0)
+if [ "${DISABLE_SECURITY_PLUGIN:-false}" = true ]; then
+  opts+=(-Eplugins.security.disabled=true)
+elif ! grep -q '^plugins.security.ssl' "$yml"; then
+  : "${OPENSEARCH_INITIAL_ADMIN_PASSWORD:?no certificates in opensearch.yml: set OPENSEARCH_INITIAL_ADMIN_PASSWORD for the demo setup, or DISABLE_SECURITY_PLUGIN=true}"
+  # The demo tool works on $OPENSEARCH_HOME/config: give it a home of links whose config is the copy.
+  demo=/tmp/opensearch-demo; rm -rf $demo; mkdir $demo
+  for f in "$OPENSEARCH_HOME"/*; do [ "${f##*/}" = config ] || ln -s "$f" "$demo/"; done
+  ln -s "$OPENSEARCH_PATH_CONF" $demo/config; rm $demo/plugins; mkdir $demo/plugins
+  for f in "$OPENSEARCH_HOME"/plugins/*; do ln -s "$f" $demo/plugins/; done
+  rm $demo/plugins/opensearch-security; cp -r "$OPENSEARCH_HOME/plugins/opensearch-security" $demo/plugins/
+  OPENSEARCH_HOME=$demo bash $demo/plugins/opensearch-security/tools/install_demo_configuration.sh -y -i -s
+  rm -rf $demo
+fi
+export OPENSEARCH_JAVA_OPTS="-Dopensearch.cgroups.hierarchy.override=/ ${OPENSEARCH_JAVA_OPTS:-}"
+exec "$OPENSEARCH_HOME/bin/opensearch" "${opts[@]}" "$@"

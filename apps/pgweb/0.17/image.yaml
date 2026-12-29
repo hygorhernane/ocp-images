@@ -1,0 +1,9 @@
+name: pgweb
+version: "0.17.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://sosedoff.github.io/pgweb
+license: MIT
+sha256_amd64: 042b70755a0ad0443ff91fe1116b89472da3b841122064942d8024297d4af9ad   # GitHub release asset digest
+sha256_arm64: 945cb05ed683e802274369f161afbb644947f9087184e4e52e9b2725f2c622e0

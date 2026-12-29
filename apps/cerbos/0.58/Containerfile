@@ -1,0 +1,47 @@
+# Cerbos 0.58.0: decides who may do what, for apps with many roles.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /policies.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip xz unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=0.58.0
+ARG SHA256_AMD64=df958663827300e70c7fe2f95867a8291f4f4b9c99524b46762b7b62bbcaf0d9
+ARG SHA256_ARM64=741ee9a41eb5cbce2987ef289cc4c817e17911cc0443f95f9988ebb2e1b32596
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/cerbos; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/cerbos/cerbos/releases/download/v${APP_VERSION}/cerbos_${APP_VERSION}_Linux_x86_64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/cerbos/cerbos/releases/download/v${APP_VERSION}/cerbos_${APP_VERSION}_Linux_arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/cerbos" /rootfs/usr/local/bin/cerbos; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/cerbos/ \;; \
+    mkdir -p /rootfs/policies; chmod 0775 /rootfs/policies
+COPY rootfs/ /rootfs/
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=0.58.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="cerbos" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Cerbos ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="cerbos" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Cerbos ${APP_VERSION}, decides who may do what, for apps with many roles" \
+      description="The Cerbos release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Cerbos ${APP_VERSION}" \
+      io.openshift.tags="cerbos,policy,authorization" \
+      io.openshift.expose-services="3592:http,3593:grpc"
+ENV HOME=/tmp CERBOS_NO_TELEMETRY=1 TZ=UTC
+VOLUME /policies
+EXPOSE 3592 3593
+USER 65532
+ENTRYPOINT ["/usr/local/bin/cerbos"]
+CMD ["server", "--config=/etc/cerbos/config.yaml"]

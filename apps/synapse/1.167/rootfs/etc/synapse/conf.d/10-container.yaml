@@ -1,0 +1,13 @@
+# Container settings, read after the main config. Override any of them in your own config directory.
+listeners:
+  - port: 8008
+    bind_addresses: ["::", "0.0.0.0"]
+    type: http
+    tls: false
+    x_forwarded: true
+    resources:
+      - names: [client, federation]
+        compress: false
+log_config: /etc/synapse/log.yaml
+media_store_path: /data/media_store
+pid_file: /tmp/homeserver.pid

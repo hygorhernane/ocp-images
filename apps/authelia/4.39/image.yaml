@@ -1,0 +1,9 @@
+name: authelia
+version: "4.39.28"
+revision: 1
+base: registry.access.redhat.com/hi/core-runtime:2.43   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.authelia.com
+license: Apache-2.0
+sha256_amd64: e8ad9ff965cbf3b93138945e13cb4b7874c999c254772b2bb77952863177699c   # the project's own checksum list
+sha256_arm64: 089f3f8bdcba962024e15283811256cea28032d1cdccc56cf4e4c1b284022faa

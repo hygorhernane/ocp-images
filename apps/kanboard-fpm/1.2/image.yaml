@@ -1,0 +1,8 @@
+name: kanboard-fpm
+version: "1.2.60"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://kanboard.org
+license: MIT
+sha256: 2f1c1462a69df233083cad9e2a8f6c3d2dc047a53123d441ed15c17651932f1e   # GitHub tag archive

@@ -1,0 +1,47 @@
+# Apache Solr on Red Hat's OpenJDK 21 runtime (UBI 10): the official release (SHA-256 pinned; Apache signature and
+# SHA-512 checked when the pin was set). Standalone mode on port 8983; everything Solr writes (cores, logs) is in
+# /var/solr, a volume. A core can be created at first start from a config set, optionally with your own schema
+# (how CKAN's schema is loaded). Any UID, read-only root. Settings are Solr's own SOLR_* variables.
+ARG BASE_IMAGE=registry.access.redhat.com/ubi10/openjdk-21-runtime:latest
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG APP_VERSION
+ARG APP_SHA256
+RUN microdnf -y install tar gzip && microdnf clean all
+RUN set -eu; test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; exit 1; }; \
+    f="solr/solr/${APP_VERSION}/solr-${APP_VERSION}.tgz"; \
+    curl -fsSLo /tmp/solr.tgz "https://dlcdn.apache.org/$f" || curl -fsSLo /tmp/solr.tgz "https://archive.apache.org/dist/$f"; \
+    echo "${APP_SHA256}  /tmp/solr.tgz" | sha256sum -c -; \
+    mkdir -p /opt/solr; tar -xzf /tmp/solr.tgz -C /opt/solr --strip-components=1; rm /tmp/solr.tgz; \
+    rm -rf /opt/solr/docs /opt/solr/example /opt/solr/bin/*.cmd /opt/solr/server/solr/README.md; \
+    chmod -R u=rwX,g=rX,o=rX /opt/solr
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=2
+USER 0
+COPY --from=fetch /opt/solr /opt/solr
+COPY rootfs/ /
+RUN set -eux; chmod 0755 /usr/local/bin/solr-entrypoint; \
+    install -d -m 2775 -o 1001 -g 0 /var/solr; \
+    (command -v ps && command -v lsof) || microdnf -y install --nodocs procps-ng lsof && microdnf clean all
+LABEL org.opencontainers.image.title="solr" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Apache Solr ${APP_VERSION} on OpenJDK 21 (UBI 10)" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="solr" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Apache Solr ${APP_VERSION}" \
+      description="Apache Solr ${APP_VERSION}, search platform, on Red Hat OpenJDK 21 (UBI 10). Standalone mode; data in /var/solr. Any UID, read-only root." \
+      io.k8s.display-name="Apache Solr ${APP_VERSION}" \
+      io.openshift.expose-services="8983:http" \
+      io.openshift.tags="solr,search,lucene,java"
+USER 1001
+ENV SOLR_HOME=/var/solr/data SOLR_LOGS_DIR=/var/solr/logs SOLR_PID_DIR=/var/solr SOLR_JETTY_HOST=0.0.0.0 \
+    SOLR_PORT=8983 GC_LOG_OPTS="" HOME=/tmp LANG=C.UTF-8 PATH=/opt/solr/bin:$PATH
+VOLUME /var/solr
+WORKDIR /var/solr
+EXPOSE 8983
+ENTRYPOINT ["/usr/local/bin/solr-entrypoint"]
+CMD ["solr", "start", "-f"]

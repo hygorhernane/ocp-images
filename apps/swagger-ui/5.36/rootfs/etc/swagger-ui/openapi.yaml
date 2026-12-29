@@ -1,0 +1,7 @@
+openapi: 3.1.0
+info: {title: Example, version: "1.0", description: "Mount your own descriptions in /etc/swagger-ui and name them in SPEC_URLS."}
+paths:
+  /healthz:
+    get:
+      summary: Is the page up
+      responses: {"200": {description: It is}}

@@ -1,0 +1,8 @@
+name: dolibarr-fpm
+version: "24.0.4"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.dolibarr.org
+license: GPL-3.0-or-later
+sha256: 6f421cee2420c4dd0046cde69631fc3f1911c12051e1929542fe23dd6c8b7b96   # GitHub tag archive

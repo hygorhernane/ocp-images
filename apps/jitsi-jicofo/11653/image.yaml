@@ -1,0 +1,9 @@
+name: jitsi-jicofo
+version: "11653"          # Jitsi Meet stable release (stable/jitsi-meet_11653)
+revision: 2
+base: registry.access.redhat.com/ubi10/openjdk-21-runtime:latest
+platforms: [linux/amd64, linux/arm64]
+upstream: https://jitsi.org/meet
+license: Apache-2.0
+package: jicofo_1.0-1251-1_all.deb        # from https://download.jitsi.org/stable, InRelease signed by Jitsi key FFD65A0DA2BEBDEB73D44C8BB4D2D216F1FD7806
+sha256: af8b281f52679eb3af4f28b6cc2dcbc92242170a9d50fd4984df6567722c7557

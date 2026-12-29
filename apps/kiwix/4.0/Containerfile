@@ -1,0 +1,47 @@
+# Kiwix 4.0.0: serves Wikipedia, books and courses without internet.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /data.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip xz unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=4.0.0
+ARG SHA256_AMD64=15c1737f506181916b5c1785eec82b0ebb8f0a8b0fece821de2e25d3c83128e5
+ARG SHA256_ARM64=e47f899d2a751768dd1607bb254d2f9d7add51bdb76bbb3a72885fff8d1e500d
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/kiwix; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://download.kiwix.org/release/kiwix-tools/kiwix-tools_linux-x86_64-${APP_VERSION}.tar.gz" ;; \
+      arm64) XARCH=aarch64; sum=$SHA256_ARM64; url="https://download.kiwix.org/release/kiwix-tools/kiwix-tools_linux-aarch64-${APP_VERSION}.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/kiwix-tools_linux-${XARCH}-${APP_VERSION}/kiwix-serve" /rootfs/usr/local/bin/kiwix-serve; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/kiwix/ \;; \
+    mkdir -p /rootfs/data; chmod 0775 /rootfs/data
+RUN install -m 0755 /tmp/app/*/kiwix-manage /tmp/app/*/kiwix-search /rootfs/usr/local/bin/
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=4.0.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="kiwix" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Kiwix ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="kiwix" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Kiwix ${APP_VERSION}, serves Wikipedia, books and courses without internet" \
+      description="The Kiwix release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Kiwix ${APP_VERSION}" \
+      io.openshift.tags="kiwix,wikipedia,education,offline" \
+      io.openshift.expose-services="8080:http"
+ENV HOME=/tmp TZ=UTC
+VOLUME /data
+EXPOSE 8080
+USER 65532
+ENTRYPOINT ["/usr/local/bin/kiwix-serve"]
+CMD ["--port=8080", "--monitorLibrary", "--library", "/data/library.xml"]

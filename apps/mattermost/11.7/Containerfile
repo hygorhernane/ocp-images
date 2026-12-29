@@ -1,0 +1,44 @@
+# Mattermost 11.7.18: team chat, Team Edition, extended support line.
+# The project's own release (SHA-256 pinned per architecture) on Red Hat's hardened C runtime. No shell, no package
+# manager. Runs as any UID with a read-only root; files and plugins in /var/lib/mattermost.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=11.7.18
+ARG SHA256_AMD64=3e6622ffbdfdea8a8d47fe15f1b3b8a97aadd96f0c4c4dea222b3d172ac2ec16
+ARG SHA256_ARM64=c05f2f45be603145ce5650b346956c9abbde9f1cf9972f7888e64ce504be7709
+RUN set -eux; case "$TARGETARCH" in amd64) sum=$SHA256_AMD64;; arm64) sum=$SHA256_ARM64;; *) exit 1;; esac; cd /tmp; \
+    curl -fsSL -o m.tgz "https://releases.mattermost.com/${APP_VERSION}/mattermost-team-${APP_VERSION}-linux-${TARGETARCH}.tar.gz"; echo "$sum  m.tgz" | sha256sum -c -; \
+    mkdir -p /rootfs/opt /rootfs/usr/share/licenses/mattermost /rootfs/var/lib/mattermost; tar -xzf m.tgz -C /rootfs/opt; rm m.tgz; cd /rootfs/opt/mattermost; \
+    cp NOTICE.txt MIT-COMPILED-LICENSE.md /rootfs/usr/share/licenses/mattermost/; rm -rf logs config/config.json; \
+    chgrp 0 /rootfs/var/lib/mattermost; chmod 0775 /rootfs/var/lib/mattermost; chmod -R a+rX,go-w /rootfs/opt
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=11.7.18
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="mattermost" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Mattermost ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="mattermost" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Mattermost ${APP_VERSION}, team chat" \
+      description="Mattermost Team Edition on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Mattermost ${APP_VERSION}" \
+      io.openshift.tags="mattermost,chat,collaboration" \
+      io.openshift.expose-services="8065:http,8067:metrics"
+ENV HOME=/tmp TZ=UTC PATH=/opt/mattermost/bin:/usr/bin MM_SERVICESETTINGS_LISTENADDRESS=:8065 MM_SQLSETTINGS_DRIVERNAME=postgres \
+    MM_FILESETTINGS_DIRECTORY=/var/lib/mattermost/data/ MM_PLUGINSETTINGS_DIRECTORY=/var/lib/mattermost/plugins MM_PLUGINSETTINGS_CLIENTDIRECTORY=/var/lib/mattermost/client-plugins \
+    MM_BLEVESETTINGS_INDEXDIR=/var/lib/mattermost/bleve MM_LOGSETTINGS_ENABLEFILE=false MM_LOGSETTINGS_ENABLECONSOLE=true MM_LOGSETTINGS_ENABLEDIAGNOSTICS=false \
+    MM_COMPLIANCESETTINGS_DIRECTORY=/var/lib/mattermost/data/ MM_SERVICESETTINGS_ENABLELOCALMODE=false
+WORKDIR /opt/mattermost
+VOLUME /var/lib/mattermost
+EXPOSE 8065 8067
+USER 65532
+ENTRYPOINT ["/opt/mattermost/bin/mattermost"]

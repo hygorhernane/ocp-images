@@ -1,0 +1,9 @@
+name: quickwit
+version: "0.9.3"
+revision: 1
+base: registry.access.redhat.com/hi/core-runtime:2.43   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://quickwit.io
+license: Apache-2.0
+sha256_amd64: 8ffce7d904fb270aed3d0b2dc0003ec34329d5ba51d048a9d73e1d10109a8aaa   # GitHub release asset digest
+sha256_arm64: 8f1ed37aa65d6fea46a18283910bf386d728a393d03e2e13d2c6d96f55699236

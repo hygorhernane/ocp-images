@@ -1,0 +1,186 @@
+#!/usr/bin/php
+<?php
+// moodle-plugins: install Moodle plugins from a list, each checked by SHA-256.
+//
+// List format (JSON array), the same in a site image and in the Helm chart's `plugins:` value:
+//   [{"component": "block_xp", "url": "https://...zip", "sha256": "<64 hex>"},
+//    {"component": "assignsubmission_example", "url": "...", "sha256": "...", "path": "public/mod/assign/submission/example"}]
+// `path` is optional: the folder is found from Moodle's plugin-type map, sub-plugin types included.
+//
+// Commands:
+//   moodle-plugins install [--list FILE] [--root DIR] [--dest DIR] [--replace]
+//       FILE defaults to $MOODLE_PLUGINS_FILE, or the JSON in $MOODLE_PLUGINS.
+//       --root  the Moodle code (default /var/www/html).
+//       --dest  write plugins under DIR/<path> instead of into --root (for a writable volume).
+//   moodle-plugins lookup COMPONENT [--moodle 5.3]
+//       Download the newest release of COMPONENT for that Moodle version from the plugin directory
+//       and print a list entry with its SHA-256 (the directory itself publishes only MD5).
+
+const DIRECTORY_API = 'https://download.moodle.org/api/1.3/pluglist.php';
+
+function fail(string $msg): never { fwrite(STDERR, "moodle-plugins: $msg\n"); exit(1); }
+function say(string $msg): void { fwrite(STDERR, "$msg\n"); }
+
+function opts(array $argv): array {
+    $o = ['_' => []];
+    for ($i = 1; $i < count($argv); $i++) {
+        $a = $argv[$i];
+        if (str_starts_with($a, '--')) {
+            $k = substr($a, 2);
+            if ($k === 'replace') { $o[$k] = true; continue; }
+            $o[$k] = $argv[++$i] ?? fail("missing value for --$k");
+        } else {
+            $o['_'][] = $a;
+        }
+    }
+    return $o;
+}
+
+function download(string $url, string $to): void {
+    if (!preg_match('#^https://#', $url)) { fail("only https downloads are allowed: $url"); }
+    $fh = fopen($to, 'wb');
+    $c = curl_init($url);
+    curl_setopt_array($c, [CURLOPT_FILE => $fh, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 5,
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
+        CURLOPT_CONNECTTIMEOUT => 30, CURLOPT_TIMEOUT => 300, CURLOPT_FAILONERROR => true,
+        CURLOPT_USERAGENT => 'moodle-plugins/1']);
+    $ok = curl_exec($c);
+    $err = curl_error($c);
+    curl_close($c);
+    fclose($fh);
+    if (!$ok) { fail("download failed: $url ($err)"); }
+}
+
+// Plugin type => folder relative to the Moodle root, core types plus every sub-plugin type found.
+function type_map(string $root): array {
+    $json = json_decode(file_get_contents("$root/lib/components.json") ?: fail("not a Moodle 5 root: $root"), true);
+    $map = $json['plugintypes'];
+    $public = is_dir("$root/public") ? 'public/' : '';
+    foreach (glob("$root/{$public}*/*/db/subplugins.json") ?: [] as $f) {
+        foreach ((json_decode(file_get_contents($f), true)['plugintypes'] ?? []) as $type => $dir) {
+            $map[$type] = $public . $dir;
+        }
+    }
+    foreach (glob("$root/{$public}*/*/*/db/subplugins.json") ?: [] as $f) {
+        foreach ((json_decode(file_get_contents($f), true)['plugintypes'] ?? []) as $type => $dir) {
+            $map[$type] = $public . $dir;
+        }
+    }
+    return $map;
+}
+
+function component_of(string $versionphp): ?string {
+    return preg_match('/\$plugin->component\s*=\s*[\'"]([a-z0-9_]+)[\'"]/', file_get_contents($versionphp), $m) ? $m[1] : null;
+}
+
+function rcopy(string $from, string $to): void {
+    @mkdir($to, 0755, true);
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($from, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::SELF_FIRST);
+    foreach ($it as $item) {
+        $target = $to . '/' . $it->getSubPathname();
+        if ($item->isDir()) { @mkdir($target, 0755, true); }
+        else { copy($item->getPathname(), $target) || fail("copy failed: $target"); chmod($target, 0644); }
+    }
+}
+
+function rrmdir(string $dir): void {
+    if (!is_dir($dir)) { return; }
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST);
+    foreach ($it as $f) { $f->isDir() ? rmdir($f->getPathname()) : unlink($f->getPathname()); }
+    rmdir($dir);
+}
+
+function install(array $o): void {
+    $root = rtrim($o['root'] ?? '/var/www/html', '/');
+    $dest = isset($o['dest']) ? rtrim($o['dest'], '/') : $root;
+    $file = $o['list'] ?? (getenv('MOODLE_PLUGINS_FILE') ?: null);
+    $raw = $file ? (file_get_contents($file) ?: fail("cannot read $file")) : (getenv('MOODLE_PLUGINS') ?: '[]');
+    $list = json_decode($raw, true);
+    if (!is_array($list)) { fail('the plugin list is not a JSON array'); }
+    if (!$list) { say('no plugins listed'); return; }
+
+    $tmp = sys_get_temp_dir() . '/moodle-plugins-' . getmypid();
+    @mkdir($tmp, 0700, true);
+    $done = [];
+    foreach ($list as $i => $p) {
+        $component = $p['component'] ?? fail("entry $i: component is required");
+        $url = $p['url'] ?? fail("$component: url is required");
+        $sha = strtolower($p['sha256'] ?? '');
+        if (!preg_match('/^[a-f0-9]{64}$/', $sha)) { fail("$component: sha256 (64 hex characters) is required"); }
+        if (!preg_match('/^([a-z0-9]+)_([a-z0-9_]+)$/', $component, $m)) { fail("$component: not a Moodle component name"); }
+        [$type, $name] = [$m[1], $m[2]];
+
+        $zip = "$tmp/$component.zip";
+        download($url, $zip);
+        $got = hash_file('sha256', $zip);
+        if ($got !== $sha) { fail("$component: SHA-256 mismatch (expected $sha, got $got)"); }
+
+        $za = new ZipArchive();
+        if ($za->open($zip) !== true) { fail("$component: not a zip file"); }
+        $x = "$tmp/$component";
+        $za->extractTo($x) || fail("$component: extract failed");
+        $za->close();
+
+        // The plugin folder is the one whose version.php declares this component.
+        $src = null;
+        foreach (array_merge(glob("$x/version.php") ?: [], glob("$x/*/version.php") ?: []) as $v) {
+            if (component_of($v) === $component) { $src = dirname($v); break; }
+        }
+        if (!$src) { fail("$component: the archive has no version.php declaring \$plugin->component = '$component'"); }
+
+        if (!empty($p['path'])) {
+            $rel = trim($p['path'], '/');
+        } else {
+            $map = type_map($root);
+            if (!isset($map[$type])) { fail("$component: unknown plugin type '$type'; set \"path\" (relative to the Moodle root)"); }
+            $rel = $map[$type] . '/' . $name;
+        }
+        if (str_contains($rel, '..')) { fail("$component: path must not contain '..'"); }
+
+        $target = "$dest/$rel";
+        if (is_dir($target)) {
+            if (empty($o['replace'])) { fail("$component: $rel already exists (use --replace to update it)"); }
+            rrmdir($target);
+        }
+        rcopy($src, $target);
+        rrmdir($x);
+        unlink($zip);
+        $done[] = ['component' => $component, 'path' => $rel, 'sha256' => $sha];
+        say("installed $component -> $rel");
+    }
+    @rmdir($tmp);
+    echo json_encode($done, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
+}
+
+function lookup(array $o): void {
+    $component = $o['_'][1] ?? fail('usage: moodle-plugins lookup COMPONENT [--moodle 5.3]');
+    $release = $o['moodle'] ?? '5.3';
+    $tmp = sys_get_temp_dir() . '/moodle-pluglist-' . getmypid() . '.json';
+    download(DIRECTORY_API, $tmp);
+    $plugins = json_decode(file_get_contents($tmp), true)['plugins'] ?? [];
+    unlink($tmp);
+    foreach ($plugins as $p) {
+        if ($p['component'] !== $component) { continue; }
+        $match = array_values(array_filter($p['versions'], fn($v) =>
+            in_array($release, array_column($v['supportedmoodles'] ?? [], 'release'), true)));
+        if (!$match) { fail("$component has no release for Moodle $release"); }
+        $v = end($match);
+        $zip = sys_get_temp_dir() . "/$component.zip";
+        download($v['downloadurl'], $zip);
+        $entry = ['component' => $component, 'url' => $v['downloadurl'], 'sha256' => hash_file('sha256', $zip),
+                  'version' => (string) $v['version']];
+        unlink($zip);
+        echo json_encode($entry, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
+        return;
+    }
+    fail("$component is not in the Moodle plugin directory");
+}
+
+$o = opts($argv);
+match ($o['_'][0] ?? '') {
+    'install' => install($o),
+    'lookup' => lookup($o),
+    default => fail('usage: moodle-plugins install|lookup ... (see the header of this file)'),
+};

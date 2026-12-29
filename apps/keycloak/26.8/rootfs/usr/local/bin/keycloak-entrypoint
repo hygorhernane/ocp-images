@@ -1,0 +1,6 @@
+#!/bin/sh
+# /opt/keycloak/data links to /tmp/keycloak-data (the image is read-only): create it, then run kc.sh. Keycloak writes
+# temporary files, transaction logs and the cluster truststore there; without the transaction-log folder its
+# transaction manager waits 10 seconds per recovery module at start. Realm files to import: /tmp/keycloak-data/import.
+mkdir -p /tmp/keycloak-data/tmp /tmp/keycloak-data/transaction-logs /tmp/keycloak-data/import
+exec /opt/keycloak/bin/kc.sh "$@"

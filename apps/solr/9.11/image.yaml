@@ -1,0 +1,8 @@
+name: solr
+version: "9.11.0"
+revision: 2
+base: registry.access.redhat.com/ubi10/openjdk-21-runtime:latest
+platforms: [linux/amd64, linux/arm64]
+upstream: https://solr.apache.org
+license: Apache-2.0
+sha256: 677078743639f708e88510fd99e91837a7ccf3f9ce2c6a63d49606274ec03e79   # solr-9.11.0.tgz; Apache signature (key 515EA995ED1DD799FA1422E5CA7514D8385D790B, in Solr's KEYS) and SHA-512 checked

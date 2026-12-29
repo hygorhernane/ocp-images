@@ -1,0 +1,8 @@
+name: opensearch-dashboards
+version: "3.10.0"
+revision: 1
+base: registry.access.redhat.com/hi/nodejs:22   # builder: nodejs:22-builder
+platforms: [linux/amd64]   # upstream has arm64 archives too: add their checksums to build them
+upstream: https://opensearch.org
+license: Apache-2.0
+sha512: da36596e6320979a2fce39018b4bb28adf8e43bcc5c112429b32b7ba54b2cb4fa0a5bf997a44bd52a709ba91989c226c5c0bb7181518cbf83d68904aae4b277c

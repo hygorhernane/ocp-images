@@ -1,0 +1,46 @@
+# restic REST server 0.15.0: backup target for restic.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /data.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=0.15.0
+ARG SHA256_AMD64=822e3d7211077305ec358a8c6548ef46307ae53f71bc6a4a6da72ac53e35e007
+ARG SHA256_ARM64=1ed250ee1cc6229ca0d22085616292233d9714d4820bf5e4c37e1b29fc4de8ea
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/rest-server; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/restic/rest-server/releases/download/v${APP_VERSION}/rest-server_${APP_VERSION}_linux_amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/restic/rest-server/releases/download/v${APP_VERSION}/rest-server_${APP_VERSION}_linux_arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/rest-server_${APP_VERSION}_linux_${TARGETARCH}/rest-server" /rootfs/usr/local/bin/rest-server; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/rest-server/ \;; \
+    mkdir -p /rootfs/data; chmod 0775 /rootfs/data
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=0.15.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="rest-server" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="restic REST server ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="BSD-2-Clause" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="rest-server" version="${APP_VERSION}" release="${REVISION}" \
+      summary="restic REST server ${APP_VERSION}, backup target for restic" \
+      description="The restic REST server release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="restic REST server ${APP_VERSION}" \
+      io.openshift.tags="restic,backup" \
+      io.openshift.expose-services="8000:http"
+ENV HOME=/tmp TZ=UTC
+VOLUME /data
+EXPOSE 8000
+USER 65532
+ENTRYPOINT ["/usr/local/bin/rest-server"]
+CMD ["--path=/data", "--listen=:8000"]

@@ -1,0 +1,13 @@
+#!/usr/bin/php
+<?php
+// Creates or upgrades Roundcube's database schema: `roundcube-db init` (empty database) or `roundcube-db update`
+// (after an image upgrade). Runs Roundcube's own bin/initdb.sh and bin/updatedb.sh, which are PHP scripts.
+$action = $argv[1] ?? '';
+$script = ['init' => 'initdb.sh', 'update' => 'updatedb.sh'][$action] ?? null;
+if ($script === null) { fwrite(STDERR, "usage: roundcube-db init|update\n"); exit(2); }
+$args = ['/var/www/html/bin/' . $script, '--dir=/var/www/html/SQL'];
+if ($action === 'update') { $args[] = '--package=roundcube'; }
+chdir('/var/www/html');
+pcntl_exec('/usr/bin/php', $args);
+fwrite(STDERR, "cannot run $script\n");
+exit(127);

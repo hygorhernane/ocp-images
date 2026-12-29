@@ -1,0 +1,37 @@
+#!/bin/bash
+# Writes hibernate.cfg.xml and xwiki.cfg into /tmp/xwiki-conf (Tomcat serves them on top of WEB-INF), then runs Tomcat.
+#   XWIKI_DB_HOST (required), XWIKI_DB_PORT (5432), XWIKI_DB_NAME (xwiki), XWIKI_DB_USER (xwiki),
+#   XWIKI_DB_PASSWORD, XWIKI_DB_PARAMS (JDBC query string, e.g. ?sslmode=require), XWIKI_DB_POOL_MAX (50),
+#   XWIKI_VALIDATION_KEY, XWIKI_ENCRYPTION_KEY (cookie keys: set both, the same on every replica),
+#   JAVA_MAX_RAM_PERCENTAGE (70), JAVA_OPTS_APPEND.
+# Every variable also reads from <NAME>_FILE (for Secrets).
+set -euo pipefail
+env_or_file() { local n=$1 d=${2-}; local f="${n}_FILE"; if [ -n "${!f:-}" ]; then cat "${!f}"; else printf '%s' "${!n:-$d}"; fi; }
+xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g'; }
+sedesc() { printf '%s' "$1" | sed -e 's/[\\|&]/\\&/g'; }
+set_prop() { # file key value: uncomment or add "key=value"
+  local f=$1 k=$2 v; v=$(sedesc "$3")
+  if grep -qE "^#? ?${k//./\\.} ?=" "$f"; then sed -i "s|^#\? \?${k//./\\.} \?=.*|${k}=${v}|" "$f"; else printf '%s=%s\n' "$k" "$3" >> "$f"; fi
+}
+C=/tmp/xwiki-conf; mkdir -p "$C" /tmp/tomcat/temp /tmp/tomcat/work /tmp/tomcat/logs /tmp/tomcat/Catalina /var/xwiki/data
+host=$(env_or_file XWIKI_DB_HOST); : "${host:?set XWIKI_DB_HOST}"
+sed -e "s|@DB_HOST@|$(sedesc "$(xml "$host")")|" \
+    -e "s|@DB_PORT@|$(sedesc "$(xml "$(env_or_file XWIKI_DB_PORT 5432)")")|" \
+    -e "s|@DB_NAME@|$(sedesc "$(xml "$(env_or_file XWIKI_DB_NAME xwiki)")")|" \
+    -e "s|@DB_PARAMS@|$(sedesc "$(xml "$(env_or_file XWIKI_DB_PARAMS '')")")|" \
+    -e "s|@DB_USER@|$(sedesc "$(xml "$(env_or_file XWIKI_DB_USER xwiki)")")|" \
+    -e "s|@DB_PASSWORD@|$(sedesc "$(xml "$(env_or_file XWIKI_DB_PASSWORD '')")")|" \
+    -e "s|@DB_POOL_MAX@|$(sedesc "$(env_or_file XWIKI_DB_POOL_MAX 50)")|" \
+    /opt/xwiki-templates/hibernate.cfg.xml > "$C/hibernate.cfg.xml"
+chmod 0600 "$C/hibernate.cfg.xml"
+cp /opt/xwiki-templates/xwiki.cfg "$C/"
+set_prop "$C/xwiki.cfg" xwiki.webapppath ''
+vk=$(env_or_file XWIKI_VALIDATION_KEY); ek=$(env_or_file XWIKI_ENCRYPTION_KEY)
+if [ -n "$vk" ] && [ -n "$ek" ]; then
+  set_prop "$C/xwiki.cfg" xwiki.authentication.validationKey "$vk"
+  set_prop "$C/xwiki.cfg" xwiki.authentication.encryptionKey "$ek"
+else
+  echo "xwiki: XWIKI_VALIDATION_KEY/XWIKI_ENCRYPTION_KEY not set; XWiki makes its own (fine for one replica)" >&2
+fi
+export JAVA_OPTS="-XX:MaxRAMPercentage=${JAVA_MAX_RAM_PERCENTAGE:-70} -Djava.awt.headless=true -Djava.security.egd=file:/dev/./urandom -Dorg.apache.tomcat.util.buf.UDecoder.ALLOW_ENCODED_SLASH=true -Dorg.apache.catalina.connector.CoyoteAdapter.ALLOW_BACKSLASH=true ${JAVA_OPTS_APPEND:-}"
+exec "$@"

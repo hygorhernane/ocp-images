@@ -1,0 +1,55 @@
+# pycsw 2.6.3: catalogue of geographic data (CSW, OpenSearch, OAI-PMH). On Red Hat's hardened Python 3.13. The
+# project's own source (SHA-256 pinned) with fixed versions of the others. No shell, no package manager; runs as
+# any UID with a read-only root.
+ARG PY_RELEASE=3.13
+ARG BASE_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG PY_RELEASE
+ARG APP_VERSION=2.6.3
+ARG APP_SHA256=baa6632d6d34bd6eef9b8aff6a4d1f9375da7099dd5e8417c0cb35d2ea7b552d
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 findutils tar gzip && dnf clean all
+COPY rootfs/ /rootfs-extra/
+RUN set -eux; python${PY_RELEASE} -m venv /opt/venv; /opt/venv/bin/pip install --no-cache-dir --upgrade pip; cd /tmp; \
+    curl -fsSLo src.tgz "https://github.com/geopython/pycsw/archive/refs/tags/${APP_VERSION}.tar.gz"; echo "$APP_SHA256  src.tgz" | sha256sum -c -; mkdir src; tar -xzf src.tgz -C src --strip-components=1; \
+    sed -i -e 's/^import pkg_resources$/from importlib.metadata import version/' -e 's/^__version__ = .*/__version__ = version("pycsw")/' src/pycsw/__init__.py; grep -q 'version("pycsw")' src/pycsw/__init__.py; \
+    sed -i '/^import cgi$/d' src/pycsw/ogc/csw/csw2.py src/pycsw/ogc/csw/csw3.py; ! grep -rn 'cgi\.' src/pycsw --include=*.py; \
+    /opt/venv/bin/pip install --no-cache-dir -c /rootfs-extra/usr/share/pycsw/constraints.txt ./src gunicorn SQLAlchemy psycopg2-binary; \
+    cp src/LICENSE.txt /opt/venv/LICENSE-pycsw.txt; /opt/venv/bin/pip freeze > /opt/venv/requirements.txt; /opt/venv/bin/pip uninstall -y pip; find /opt/venv -name __pycache__ -prune -exec rm -rf {} +; chmod -R a+rX,go-w /opt/venv
+
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install libstdc++ expat; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf; \
+    for p in bash coreutils coreutils-single coreutils-common grep sed findutils gnulib-l10n; do \
+      ! rpm --root /rootfs -q "$p" >/dev/null 2>&1 || rpm --root /rootfs -e --nodeps --noscripts "$p"; \
+    done; cp -a /opt/venv /rootfs/opt/; cp -a /rootfs-extra/. /rootfs/; chmod 0755 /rootfs/usr/local/bin/pycsw-setup; mkdir -p /rootfs/var/pycsw; chgrp 0 /rootfs/var/pycsw; chmod 0775 /rootfs/var/pycsw; true
+RUN set -eux; ! find /rootfs \( -path '*/bin/sh' -o -path '*/bin/bash' -o -path '*/bin/dnf*' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=2.6.3
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="pycsw" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="pycsw ${APP_VERSION} on Red Hat's hardened Python 3.13, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="pycsw" version="${APP_VERSION}" release="${REVISION}" \
+      summary="pycsw ${APP_VERSION}, catalogue of geographic data (CSW, OpenSearch, OAI-PMH)" \
+      description="pycsw on Red Hat's hardened Python 3.13. No package manager, runs as any UID." \
+      io.k8s.display-name="pycsw ${APP_VERSION}" \
+      io.openshift.tags="pycsw,catalogue,gis,open-data,csw" \
+      io.openshift.expose-services="8080:http"
+ENV PATH=/opt/venv/bin:/usr/local/bin:/usr/bin PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/tmp PYCSW_CONFIG=/etc/pycsw/pycsw.cfg PYCSW_ROOT=/opt/venv/lib/python3.13/site-packages PYCSW_DATABASE=sqlite:////var/pycsw/records.db PYCSW_URL=http://localhost:8080/ PYCSW_TITLE=Catalogue PYCSW_PROVIDER=Organisation GUNICORN_CMD_ARGS="--bind=0.0.0.0:8080 --workers=2 --worker-tmp-dir=/tmp --access-logfile=-"
+WORKDIR /tmp
+VOLUME /var/pycsw
+EXPOSE 8080
+USER 65532
+CMD ["gunicorn", "pycsw.wsgi"]

@@ -1,0 +1,21 @@
+graphhopper:
+  datareader.file: /data/map.osm.pbf
+  graph.location: /data/graph
+  graph.encoded_values: car_access, car_average_speed, bike_access, bike_priority, bike_average_speed, foot_access, foot_priority, foot_average_speed, road_access, road_environment, roundabout, max_speed, country, hike_rating, mtb_rating, horse_rating, bike_road_access, road_class, foot_road_access
+  import.osm.ignored_highways: ''
+  profiles:
+    - {name: car, custom_model_files: [car.json]}
+    - {name: bike, custom_model_files: [bike.json]}
+    - {name: foot, custom_model_files: [foot.json]}
+  profiles_ch: [{profile: car}, {profile: bike}, {profile: foot}]
+  prepare.min_network_size: 200
+  prepare.subnetworks.threads: 1
+  routing.snap_preventions_default: tunnel, bridge, ferry
+  routing.non_ch.max_waypoint_distance: 1000000
+  graph.dataaccess.default_type: RAM_STORE
+server:
+  application_connectors: [{type: http, port: 8989, bind_host: 0.0.0.0}]
+  admin_connectors: [{type: http, port: 8990, bind_host: 0.0.0.0}]
+  request_log: {appenders: []}
+logging:
+  appenders: [{type: console, time_zone: UTC}]

@@ -1,0 +1,115 @@
+# OpenProject (Community edition) on UBI 10, the "slim" layout upstream uses for Kubernetes: web (Puma, port 8080)
+# and background worker (GoodJob) from one image, without the BIM/3D converters. Ruby 4.0 is built from its
+# release source (SHA-256 checked); OpenProject is the release tag, checked against its commit; Node.js is used only
+# to build the frontend and is not in the final image. Code read-only; attachments in /var/openproject/assets;
+# Rails' tmp folder in /tmp. Any UID.
+ARG BASE_IMAGE=registry.access.redhat.com/ubi10/ubi:latest
+
+# --- Ruby, built from source into /usr/local --------------------------------------------------------------------
+FROM registry.access.redhat.com/ubi10/ubi:latest AS ruby
+ARG RUBY_VERSION=4.0.10
+ARG RUBY_SHA256=b53eef3371fa5d3e3b74340edcd015f06d5d8853968d4e539a5264fce41ed9f1
+RUN dnf -y install --setopt=install_weak_deps=0 gcc make openssl-devel zlib-ng-compat-devel libyaml-devel \
+      libffi-devel gmp-devel xz && dnf clean all
+RUN set -eux; curl -fsSLo /tmp/ruby.tgz "https://cache.ruby-lang.org/pub/ruby/${RUBY_VERSION%.*}/ruby-${RUBY_VERSION}.tar.gz"; \
+    echo "${RUBY_SHA256}  /tmp/ruby.tgz" | sha256sum -c -; mkdir /tmp/ruby; tar -xzf /tmp/ruby.tgz -C /tmp/ruby --strip-components=1; \
+    cd /tmp/ruby; ./configure --prefix=/usr/local --enable-shared --disable-install-doc; make -j"$(nproc)"; make install; \
+    cd /; rm -rf /tmp/ruby /tmp/ruby.tgz; ruby -v; ruby -ropenssl -ryaml -rzlib -rfiddle -e 'puts "ruby ext ok"'
+
+# --- OpenProject: gems, frontend assets ---------------------------------------------------------------------
+FROM ruby AS build
+ARG APP_VERSION
+ARG APP_COMMIT=9d1ffe483b2ed987d8b24d869cf4a0691314d3e8
+ARG NODE_VERSION=24.24.0
+ARG NODE_SHA256_AMD64=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
+ARG NODE_SHA256_ARM64=1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31
+ARG TARGETARCH=amd64
+RUN dnf -y install --setopt=install_weak_deps=0 git gcc-c++ libpq-devel && dnf clean all
+RUN set -eux; case "${TARGETARCH}" in amd64) a=x64; s=${NODE_SHA256_AMD64};; arm64) a=arm64; s=${NODE_SHA256_ARM64};; esac; \
+    curl -fsSLo /tmp/node.txz "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${a}.tar.xz"; \
+    echo "${s}  /tmp/node.txz" | sha256sum -c -; mkdir /opt/node; tar -xJf /tmp/node.txz -C /opt/node --strip-components=1; rm /tmp/node.txz
+ENV PATH=/opt/node/bin:$PATH RAILS_ENV=production BUNDLE_WITHOUT=development:test BUNDLE_PATH=/app/vendor/bundle \
+    BUNDLE_APP_CONFIG=/app/.bundle DOCKER=1 OPENPROJECT_EDITION=standard
+RUN set -eux; git clone --depth 1 --branch "v${APP_VERSION}" https://github.com/opf/openproject.git /app; \
+    test "$(git -C /app rev-parse HEAD)" = "${APP_COMMIT}"; rm -rf /app/.git
+WORKDIR /app
+RUN set -eux; bundle config set --local path vendor/bundle; bundle config set --local without 'test development'; \
+    bundle install --jobs "$(nproc)" --retry 3; bundle clean --force; bundle config set deployment true; \
+    rm -rf vendor/bundle/ruby/*/cache vendor/bundle/ruby/*/gems/*/{spec,test,tests} vendor/bundle/ruby/*/bundler/gems/*/.git; \
+    find vendor/bundle -type f \( -name '*.a' -o -name '*.o' \) -delete
+RUN set -eux; JOBS=8 npm install; \
+    NODE_OPTIONS=--max-old-space-size=8192 SECRET_KEY_BASE="$(ruby -rsecurerandom -e "puts SecureRandom.hex(64)")" DATABASE_URL=nulldb://db \
+      bin/rails openproject:plugins:register_frontend assets:precompile; \
+    rm -rf tmp/cache/assets node_modules frontend/node_modules frontend/.angular /root/.npm log/production.log; \
+    ./docker/prod/setup/prune-slim-runtime.sh; \
+    rm -f config/database.yml; cp config/database.production.yml config/database.yml; \
+    rm -rf tmp log; ln -s /tmp/openproject tmp; ln -s /tmp/openproject-log log; \
+    chmod -R u=rwX,g=rX,o=rX /app
+
+# --- database schema dump (db/structure.sql), as upstream does at build time --------------------------------------
+# A throwaway PostgreSQL 16 runs only in this stage. UBI has no PostgreSQL server, so the stage uses the free
+# CentOS Stream 10 image from the Software Collections project (same ABI as UBI 10); nothing from it reaches the
+# final image except the two generated files.
+FROM quay.io/sclorg/postgresql-16-c10s:latest AS schema
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 libyaml libffi gmp && dnf clean all
+COPY --from=ruby /usr/local /usr/local
+COPY --from=build /app /app
+WORKDIR /app
+ENV RAILS_ENV=production BUNDLE_WITHOUT=development:test BUNDLE_PATH=/app/vendor/bundle BUNDLE_APP_CONFIG=/app/.bundle \
+    BUNDLE_DEPLOYMENT=true OPENPROJECT_EDITION=standard
+RUN set -eux; mkdir -p /tmp/openproject /tmp/openproject-log; \
+    su postgres -c "initdb -D /tmp/pgdata -E UTF8 >/dev/null && pg_ctl -D /tmp/pgdata -l /tmp/pg-startup.log -o '-k /tmp -c listen_addresses=127.0.0.1' -w start || { cat /tmp/pg-startup.log; exit 1; }"; \
+    su postgres -c "psql -h /tmp -q -c \"create user structure password 'p4ssw0rd'\" -c 'create database structure owner structure'"; \
+    DATABASE_URL=postgres://structure:p4ssw0rd@127.0.0.1/structure OPENPROJECT_SKIP_OPTIONAL_MIGRATIONS=true \
+      SECRET_KEY_BASE="$(ruby -rsecurerandom -e 'puts SecureRandom.hex(64)')" \
+      bundle exec rake db:migrate db:schema:dump db:schema:cache:dump; \
+    sed -i '/^COMMENT ON EXTENSION/d' db/structure.sql; ls -l db/structure.sql db/schema_cache.yml; \
+    su postgres -c "pg_ctl -D /tmp/pgdata -w stop"
+
+# --- runtime root: libraries and the optional text-extraction tools ---------------------------------------------
+FROM registry.access.redhat.com/ubi10/ubi:latest AS rootfs
+RUN dnf -y install https://dl.fedoraproject.org/pub/epel/epel-release-latest-10.noarch.rpm \
+ && dnf -y install --installroot /rootfs --releasever 10 --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/etc/yum.repos.d \
+      glibc-langpack-en coreutils-single bash findutils ca-certificates tzdata shared-mime-info file \
+      openssl-libs zlib-ng-compat libyaml libffi gmp libpq postgresql poppler-utils jemalloc ImageMagick \
+ && dnf --installroot /rootfs clean all \
+ && rm -rf /rootfs/var/cache/* /rootfs/var/log/dnf* /rootfs/usr/share/doc /rootfs/usr/share/man \
+           /rootfs/etc/yum.repos.d/epel*.repo
+
+FROM scratch
+ARG APP_VERSION
+ARG REVISION=2
+COPY --from=rootfs /rootfs/ /
+COPY --from=ruby /usr/local /usr/local
+COPY --from=build /app /app
+COPY --from=schema /app/db/structure.sql /app/db/schema_cache.yml /app/db/
+COPY rootfs/ /
+USER 0
+RUN chmod 0755 /usr/local/bin/openproject-entrypoint && install -d -m 2775 -o 1001 -g 0 /var/openproject/assets \
+ && ruby -v && cd /app && bundle exec ruby -e 'require "pg"; puts "gems ok"'
+LABEL org.opencontainers.image.title="openproject" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="OpenProject ${APP_VERSION} (Community) on UBI 10, web and worker, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="GPL-3.0-only" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="openproject" version="${APP_VERSION}" release="${REVISION}" \
+      summary="OpenProject ${APP_VERSION}" \
+      description="OpenProject ${APP_VERSION} project management (Community edition) on UBI 10 with Ruby 4.0: Puma web on 8080 and the GoodJob worker from one image. Any UID." \
+      io.k8s.display-name="OpenProject ${APP_VERSION}" \
+      io.openshift.expose-services="8080:http" \
+      io.openshift.tags="openproject,project-management,ruby,rails"
+ENV APP_PATH=/app APP_DATA_PATH=/var/openproject/assets HOME=/tmp TMPDIR=/tmp/ruby-tmp LANG=en_US.UTF-8 \
+    RAILS_ENV=production RAILS_LOG_TO_STDOUT=1 RAILS_SERVE_STATIC_FILES=1 \
+    BUNDLE_WITHOUT=development:test BUNDLE_PATH=/app/vendor/bundle BUNDLE_APP_CONFIG=/app/.bundle BUNDLE_DEPLOYMENT=true \
+    OPENPROJECT_EDITION=standard OPENPROJECT_INSTALLATION__TYPE=docker \
+    OPENPROJECT_ATTACHMENTS__STORAGE__PATH=/var/openproject/assets/files \
+    OPENPROJECT_RAILS__CACHE__STORE=file_store USE_JEMALLOC=true
+WORKDIR /app
+USER 1001
+VOLUME /var/openproject/assets
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/openproject-entrypoint"]
+CMD ["./docker/prod/web"]

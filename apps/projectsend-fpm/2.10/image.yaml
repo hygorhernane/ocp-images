@@ -1,0 +1,8 @@
+name: projectsend-fpm
+version: "2.10.0"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.projectsend.org
+license: GPL-2.0-or-later
+sha256: f3d6259418f89eac3baf35ddaebc5871c1a097162e6c2d6875953fcf1088bdd6   # release

@@ -1,0 +1,54 @@
+# mlflow: MLflow (experiments, models and traces for machine learning and AI) on Red Hat's hardened Python 3.13 (Red
+# Hat Hardened Images). The wheel from PyPI (SHA-256 pinned) with the PostgreSQL, MySQL and S3 clients. No shell, no
+# package manager; runs as any UID with a read-only root; data in /var/lib/mlflow.
+ARG PY_RELEASE=3.13
+ARG BASE_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG PY_RELEASE
+ARG APP_VERSION=3.19.0
+ARG APP_SHA256=d2886a303ba9b3d6c1704fbe20c79b78f3fc0bf1653b4d87cdb0250f5a0a2f71
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 gcc gcc-c++ tar gzip "python${PY_RELEASE}-devel-$(rpm -q --qf %{version} python${PY_RELEASE})"  && dnf clean all
+RUN set -eux; python${PY_RELEASE} -m venv /opt/venv; /opt/venv/bin/pip install --no-cache-dir --upgrade pip; \
+    curl -fsSL -o "/tmp/mlflow-${APP_VERSION}-py3-none-any.whl" "https://files.pythonhosted.org/packages/py3/m/mlflow/mlflow-${APP_VERSION}-py3-none-any.whl"; echo "$APP_SHA256  /tmp/mlflow-${APP_VERSION}-py3-none-any.whl" | sha256sum -c -; \
+    /opt/venv/bin/pip install --no-cache-dir "/tmp/mlflow-${APP_VERSION}-py3-none-any.whl[auth]" psycopg2-binary pymysql boto3 prometheus-flask-exporter; \
+    /opt/venv/bin/pip freeze > /opt/venv/requirements.txt; /opt/venv/bin/pip uninstall -y pip; find /opt/venv -name '__pycache__' -prune -exec rm -rf {} +
+
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install libstdc++ libgomp; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf; \
+    for p in bash coreutils coreutils-single coreutils-common grep sed findutils gnulib-l10n; do \
+      ! rpm --root /rootfs -q "$p" >/dev/null 2>&1 || rpm --root /rootfs -e --nodeps --noscripts "$p"; \
+    done; \
+    cp -a /opt/venv /rootfs/opt/venv; mkdir -p /rootfs/var/lib/mlflow; chgrp 0 /rootfs/var/lib/mlflow; chmod 0775 /rootfs/var/lib/mlflow
+RUN set -eux; ! find /rootfs \( -path '*/bin/sh' -o -path '*/bin/bash' -o -path '*/bin/dnf*' -o -path '*/bin/microdnf' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=3.19.0
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="mlflow" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="MLflow ${APP_VERSION} on Red Hat's hardened Python 3.13" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="mlflow" version="${APP_VERSION}" release="${REVISION}" \
+      summary="MLflow ${APP_VERSION}, experiments, models and traces for machine learning and AI" \
+      description="MLflow on Red Hat's hardened Python 3.13. No package manager, runs as any UID." \
+      io.k8s.display-name="MLflow ${APP_VERSION}" \
+      io.openshift.tags="mlflow,ai,machine-learning" \
+      io.openshift.expose-services="5000:http"
+ENV PATH=/opt/venv/bin:/usr/local/bin:/usr/bin PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 LANG=C.UTF-8 TZ=UTC HOME=/tmp MLFLOW_BACKEND_STORE_URI=sqlite:////var/lib/mlflow/mlflow.db MLFLOW_ARTIFACTS_DESTINATION=/var/lib/mlflow/artifacts MLFLOW_DISABLE_TELEMETRY=true GIT_PYTHON_REFRESH=quiet
+WORKDIR /var/lib/mlflow
+VOLUME /var/lib/mlflow
+EXPOSE 5000
+USER 65532
+ENTRYPOINT ["/opt/venv/bin/mlflow"]
+CMD ["server", "--host", "0.0.0.0", "--port", "5000"]

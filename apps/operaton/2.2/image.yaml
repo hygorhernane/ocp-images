@@ -1,0 +1,8 @@
+name: operaton
+version: "2.2.3"
+revision: 1
+base: registry.access.redhat.com/hi/openjdk:21-runtime   # builder: openjdk:21-runtime-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://operaton.org
+license: Apache-2.0
+sha256: 3051bec50931c2fe76f3be1aaabf62af8ef66dbb7f02772db056f0b945af7364

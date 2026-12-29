@@ -1,0 +1,8 @@
+name: adminer-fpm
+version: "6.3.4"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.adminer.org
+license: Apache-2.0 OR GPL-2.0-only
+sha256: 97c850d110c9b3207ccdea5f83c6314f2e4faacff2607e9d9d143ac89a826b70   # release

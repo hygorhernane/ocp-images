@@ -1,0 +1,33 @@
+# CyberChef 11.7.0: decodes, converts and looks into data, all in the browser. The project's own web files
+# (SHA-256 pinned) served by our nginx image on port 8080. Nothing is stored on the server. Runs as any UID with a
+# read-only root.
+ARG BASE_IMAGE=quay.io/hygorhernane/nginx:1.26
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG APP_VERSION=11.7.0
+ARG APP_SHA256=8860c4eea8b35e6a1d2ab1ad34a207494787fdce4141f7b60b8b3837fb3a7acd
+RUN microdnf -y install tar gzip unzip findutils && microdnf clean all
+WORKDIR /src
+RUN set -eux; curl -fsSLo d "https://github.com/gchq/CyberChef/releases/download/v${APP_VERSION}/CyberChef_2380912b8dc8bff57db7bee5826f03ce1ea9cbba.zip"; echo "${APP_SHA256}  d" | sha256sum -c -; mkdir w; \
+    unzip -q d -d w; cd w; gunzip -k index.html.gz; find . \( -name '*.br' -o -name '*.gz' -o -name '*.map' \) -delete; rm -f CyberChef_v*.html; test -s index.html; \
+    chmod -R u=rwX,g=rX,o=rX /src/w
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=11.7.0
+ARG REVISION=1
+USER 0
+COPY --from=fetch /src/w/ /usr/share/cyberchef/
+COPY rootfs/ /
+USER 1001
+LABEL org.opencontainers.image.title="cyberchef" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="CyberChef ${APP_VERSION} on nginx, UBI 10, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="cyberchef" version="${APP_VERSION}" release="${REVISION}" \
+      summary="CyberChef ${APP_VERSION}, decodes, converts and looks into data, all in the browser" \
+      description="CyberChef served by nginx on UBI 10. Any UID, read-only root." \
+      io.k8s.display-name="CyberChef ${APP_VERSION}" \
+      io.openshift.tags="cyberchef,security,forensics,static" \
+      io.openshift.expose-services="8080:http"

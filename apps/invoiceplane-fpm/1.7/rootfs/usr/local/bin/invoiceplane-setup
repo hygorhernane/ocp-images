@@ -1,0 +1,23 @@
+#!/usr/bin/php
+<?php
+// Makes or updates the tables and the first administrator, with InvoicePlane's own commands.
+umask(0002);
+function env(string $k, ?string $default = null): string {
+    $v = getenv($k);
+    if ($v !== false && $v !== '') { return $v; }
+    if ($default === null) { fwrite(STDERR, "$k is required\n"); exit(2); }
+    return $default;
+}
+// Run one of the app's own commands (no shell in the image) and return what it printed.
+function run(array $cmd, string $cwd, bool $check = true): string {
+    $p = proc_open($cmd, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => STDERR], $pipes, $cwd);
+    $out = stream_get_contents($pipes[1]); $rc = proc_close($p);
+    if ($check && $rc !== 0) { fwrite(STDERR, substr(trim(strip_tags($out)), -3000) . "\nfailed: " . basename($cmd[1] ?? $cmd[0]) . " (exit $rc)\n"); exit(1); }
+    return $out;
+}
+$html = '/var/www/html';
+$out = run(['/usr/local/bin/invoiceplane-entrypoint', PHP_BINARY, 'index.php', 'setup/cli/migrate'], $html);
+if (!str_contains($out, 'Migrations completed successfully')) { fwrite(STDERR, substr(strip_tags($out), 0, 2000) . "\n"); exit(1); }
+echo $out;
+env('DEFAULT_ADMIN_EMAIL'); env('DEFAULT_ADMIN_PASSWORD');
+echo run(['/usr/local/bin/invoiceplane-entrypoint', PHP_BINARY, 'index.php', 'setup/cli/create_default_user'], $html);

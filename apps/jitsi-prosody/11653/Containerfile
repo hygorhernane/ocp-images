@@ -1,0 +1,65 @@
+# Prosody (XMPP server, from EPEL 10) with Jitsi Meet's Prosody plugins, on UBI 10. Client connections on 5222
+# (Jicofo, videobridge), BOSH and websocket on 5280 (behind jitsi-web). The config and the two service accounts
+# (focus, jvb) are created at each start from variables. Data in /var/lib/prosody. Any UID, read-only root.
+ARG BASE_IMAGE=registry.access.redhat.com/ubi10/ubi-minimal:latest
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG DEB=jitsi-meet-prosody_1.0.9754-1_all.deb
+ARG DEB_SHA256=747d1f02deec3a600d183840487b5a729ac8fdf08bf3e1accd20040a5d4123ed
+RUN microdnf -y install binutils tar zstd && microdnf clean all
+RUN set -eux; curl -fsSLo /tmp/pkg.deb "https://download.jitsi.org/stable/${DEB}"; \
+    echo "${DEB_SHA256}  /tmp/pkg.deb" | sha256sum -c -; mkdir /x; cd /x; ar x /tmp/pkg.deb; tar --zstd -xf data.tar.zst; \
+    rm -f /tmp/pkg.deb data.tar.zst control.tar.* debian-binary
+
+# lua-cjson (needed by several Jitsi modules; not in EPEL 10), built from its release tag against the headers of
+# Lua's own source release (UBI has no lua-devel).
+FROM registry.access.redhat.com/ubi10/ubi:latest AS cjson
+ARG CJSON_TAG=2.1.0.20
+ARG CJSON_COMMIT=5f53e878d0441e1555f53060178c61d161079e06
+ARG LUA_VERSION=5.4.8
+ARG LUA_SHA256=4f18ddae154e793e46eeab727c59ef1c0c0c2b744e7b94219710d76f530629ae
+RUN dnf -y install --setopt=install_weak_deps=0 gcc make git && dnf clean all
+RUN set -eux; curl -fsSLo /tmp/lua.tgz "https://www.lua.org/ftp/lua-${LUA_VERSION}.tar.gz"; \
+    echo "${LUA_SHA256}  /tmp/lua.tgz" | sha256sum -c -; mkdir /tmp/lua; tar -xzf /tmp/lua.tgz -C /tmp/lua --strip-components=1; \
+    git clone --depth 1 --branch "${CJSON_TAG}" https://github.com/openresty/lua-cjson.git /tmp/cjson; \
+    test "$(git -C /tmp/cjson rev-parse HEAD)" = "${CJSON_COMMIT}"; \
+    make -C /tmp/cjson LUA_INCLUDE_DIR=/tmp/lua/src CFLAGS="-O2 -fPIC -Wall" cjson.so; install -D -m 0755 /tmp/cjson/cjson.so /out/cjson.so
+
+FROM registry.access.redhat.com/ubi10/ubi:latest AS rootfs
+RUN dnf -y install https://dl.fedoraproject.org/pub/epel/epel-release-latest-10.noarch.rpm \
+ && dnf -y install --installroot /rootfs --releasever 10 --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/etc/yum.repos.d \
+      glibc-minimal-langpack coreutils-single bash ca-certificates openssl prosody \
+      lua-sec lua-luaossl lua-expat lua-filesystem lua-socket lua-unbound lua-basexx \
+ && dnf --installroot /rootfs clean all \
+ && rm -rf /rootfs/var/cache/* /rootfs/var/log/dnf* /rootfs/usr/share/doc /rootfs/usr/share/man \
+           /rootfs/etc/yum.repos.d/epel*.repo
+
+FROM scratch
+ARG APP_VERSION
+ARG REVISION=2
+COPY --from=rootfs /rootfs/ /
+COPY --from=fetch /x/usr/share/jitsi-meet/prosody-plugins /usr/share/jitsi-meet/prosody-plugins
+COPY --from=cjson /out/cjson.so /usr/lib64/lua/5.4/cjson.so
+COPY rootfs/ /
+USER 0
+RUN chmod 0755 /usr/local/bin/jitsi-prosody-entrypoint && rm -rf /var/lib/prosody && install -d -m 2775 -o 1001 -g 0 /var/lib/prosody \
+ && rm -f /etc/prosody/prosody.cfg.lua && chmod 0755 /etc/prosody \
+ && lua -e 'local j = require "cjson.safe"; print(j.encode({ok = true}))'
+LABEL org.opencontainers.image.title="jitsi-prosody" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Prosody XMPP server with Jitsi Meet plugins" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="jitsi-prosody" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Prosody XMPP server with Jitsi Meet plugins" \
+      description="Prosody XMPP server with Jitsi Meet plugins. Part of Jitsi Meet stable-${APP_VERSION}, from Jitsi's signed package repository. Any UID." \
+      io.k8s.display-name="jitsi-prosody ${APP_VERSION}" \
+      io.openshift.expose-services="5222:xmpp,5280:http" \
+      io.openshift.tags="jitsi,video-conferencing,xmpp,prosody"
+ENV HOME=/tmp
+USER 1001
+VOLUME /var/lib/prosody
+EXPOSE 5222 5280
+ENTRYPOINT ["/usr/local/bin/jitsi-prosody-entrypoint"]

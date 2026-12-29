@@ -1,0 +1,27 @@
+#!/usr/bin/php
+<?php
+// Makes the tables, or updates them. The first time it also sets the password of the administrator.
+umask(0002);
+function env(string $k, ?string $default = null): string {
+    $v = getenv($k);
+    if ($v !== false && $v !== '') { return $v; }
+    if ($default === null) { fwrite(STDERR, "$k is required\n"); exit(2); }
+    return $default;
+}
+// Run one of the app's own commands (no shell in the image) and return what it printed.
+function run(array $cmd, string $cwd, bool $check = true): string {
+    $p = proc_open($cmd, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => STDERR], $pipes, $cwd);
+    $out = stream_get_contents($pipes[1]); $rc = proc_close($p);
+    if ($check && $rc !== 0) { fwrite(STDERR, substr(trim(strip_tags($out)), -3000) . "\nfailed: " . basename($cmd[1] ?? $cmd[0]) . " (exit $rc)\n"); exit(1); }
+    return $out;
+}
+$html = '/var/www/html';
+$db = new PDO('mysql:host=' . env('DB_HOST') . ';dbname=' . env('DB_NAME') . ';charset=utf8mb4', env('DB_USERNAME'), env('DB_PASSWORD'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+if ($db->query("SHOW TABLES LIKE 'ea_users'")->fetch()) { echo run(['/usr/local/bin/easyappointments-entrypoint', PHP_BINARY, 'index.php', 'console', 'migrate'], $html); echo "tables are up to date\n"; exit(0); }
+$pass = env('ADMIN_PASSWORD');
+if (strlen($pass) < 7) { fwrite(STDERR, "ADMIN_PASSWORD needs 7 characters or more\n"); exit(2); }
+run(['/usr/local/bin/easyappointments-entrypoint', PHP_BINARY, 'index.php', 'console', 'install'], $html);
+$st = $db->prepare("UPDATE ea_user_settings SET password = ? WHERE username = 'administrator'");
+$st->execute([password_hash($pass, PASSWORD_BCRYPT, ['cost' => 12])]);
+if ($st->rowCount() !== 1) { fwrite(STDERR, "the administrator was not found\n"); exit(1); }
+echo "installed: sign in as administrator\n";

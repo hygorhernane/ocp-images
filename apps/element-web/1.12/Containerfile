@@ -1,0 +1,39 @@
+# Element Web, the Matrix chat client: the official release files (SHA-256 checked) served by our nginx image on
+# port 8080. config.json is written at start from ELEMENT_* variables, or mounted (ConfigMap) at
+# /etc/element/config.json, which then wins. Any UID, read-only root.
+ARG BASE_IMAGE=quay.io/hygorhernane/nginx:1.26
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG APP_VERSION
+ARG APP_SHA256
+RUN microdnf -y install tar gzip && microdnf clean all
+WORKDIR /src
+RUN set -eux; test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; exit 1; }; \
+    curl -fsSLo element.tgz "https://github.com/element-hq/element-web/releases/download/v${APP_VERSION}/element-v${APP_VERSION}.tar.gz"; \
+    echo "${APP_SHA256}  element.tgz" | sha256sum -c -; \
+    tar -xzf element.tgz; mv "element-v${APP_VERSION}" element; rm element.tgz element/config.sample.json; \
+    ln -s /tmp/element/config.json element/config.json; \
+    chmod -R u=rwX,g=rX,o=rX element
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=2
+USER 0
+COPY --from=fetch /src/element/ /usr/share/element/
+COPY rootfs/ /
+RUN rm -f /etc/nginx/conf.d/default.conf.disabled; chmod 0755 /usr/local/bin/element-entrypoint
+USER 1001
+LABEL org.opencontainers.image.title="element-web" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Element Web ${APP_VERSION} (Matrix client) on nginx, UBI 10" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="AGPL-3.0-only OR GPL-3.0-only" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="element-web" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Element Web ${APP_VERSION}" \
+      description="Element Web ${APP_VERSION}, the Matrix chat client, served by nginx on UBI 10. Any UID, read-only root." \
+      io.k8s.display-name="Element Web ${APP_VERSION}" \
+      io.openshift.expose-services="8080:http" \
+      io.openshift.tags="element,matrix,chat,static"
+ENTRYPOINT ["/usr/local/bin/element-entrypoint"]
+CMD ["nginx", "-e", "/dev/stderr", "-g", "daemon off;"]

@@ -1,0 +1,9 @@
+name: php
+version: "8.5.14"
+revision: 2
+base: registry.access.redhat.com/hi/php:8.5.14   # Red Hat Hardened Images (CLI); builder: 8.5.14-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.php.net
+license: PHP-3.01
+redis: "6.4.0 sha256 d57629a0f312a0b5e6ff7c8b68c57774c743904682ee0e7ac13a2f050cd1a97a (PECL)"
+apcu: "5.2.0 sha256 3ee4330c8405c30f2befa8af0824d634cd8a08abf0393f999a56d2e44069281b (PECL)"

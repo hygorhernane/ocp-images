@@ -1,0 +1,38 @@
+# Apache Cassandra 5.0.9: distributed wide-column database. The project's own binary release (SHA-512 pinned) on Red Hat's UBI 9 OpenJDK 17
+# runtime (Cassandra 5.0 supports Java 11 and 17 only), with Python for cqlsh. Runs as any UID with a read-only root; data in /var/lib/cassandra.
+ARG BASE_IMAGE=registry.access.redhat.com/ubi9/openjdk-17-runtime:latest
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG APP_VERSION=5.0.9
+ARG APP_SHA512=beaf3df6342ef1a0ccc83fa80214f250b32c35cfbb1af591b00e3fd539eef0915bc3b89f0e7ae73f6d50cbb03f6075c4e4cf32d3c46ff9c33f745542fcc925df
+RUN microdnf -y install tar gzip && microdnf clean all
+RUN set -eux; cd /tmp; curl -fsSL -o c.tgz "https://archive.apache.org/dist/cassandra/${APP_VERSION}/apache-cassandra-${APP_VERSION}-bin.tar.gz"; \
+    echo "$APP_SHA512  c.tgz" | sha512sum -c -; mkdir -p /rootfs/opt/cassandra; tar -xzf c.tgz -C /rootfs/opt/cassandra --strip-components=1; \
+    rm -rf /rootfs/opt/cassandra/doc /rootfs/opt/cassandra/javadoc; chmod -R a+rX,go-w /rootfs/opt/cassandra; ln -s /tmp/cassandra-logs /rootfs/opt/cassandra/logs
+COPY rootfs/ /rootfs/
+RUN chmod 0755 /rootfs/usr/local/bin/cassandra-entrypoint
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=5.0.9
+ARG REVISION=1
+USER 0
+RUN microdnf -y install --nodocs --setopt=install_weak_deps=0 python3 procps-ng hostname findutils util-linux && microdnf clean all && rm -rf /var/cache/* /var/log/dnf* \
+ && install -d -m 2775 -o 1001 -g 0 /var/lib/cassandra
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="cassandra" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Apache Cassandra ${APP_VERSION} on UBI 9 OpenJDK 17" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="cassandra" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Apache Cassandra ${APP_VERSION}" \
+      description="Apache Cassandra ${APP_VERSION} on UBI 9 OpenJDK 17. Runs as any UID." \
+      io.k8s.display-name="Apache Cassandra ${APP_VERSION}" \
+      io.openshift.tags="cassandra,database" \
+      io.openshift.expose-services="9042:cql,7000:cluster"
+ENV CASSANDRA_HOME=/opt/cassandra CASSANDRA_CONF=/tmp/cassandra-conf CASSANDRA_LOG_DIR=/tmp/cassandra-logs PATH=/opt/cassandra/bin:/usr/local/bin:/usr/bin HOME=/tmp TZ=UTC
+VOLUME /var/lib/cassandra
+EXPOSE 7000 7001 7199 9042
+USER 1001
+ENTRYPOINT ["/usr/local/bin/cassandra-entrypoint"]

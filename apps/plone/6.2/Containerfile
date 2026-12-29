@@ -1,0 +1,66 @@
+# plone: the backend of Plone 6.2 (content management) on Red Hat's hardened Python 3.13 (Red Hat Hardened Images).
+# The packages are the ones of the Plone release (its constraints.txt, SHA-256 pinned), plus RelStorage and psycopg2 to
+# keep the content in PostgreSQL; the installed set is in /opt/plone/requirements.lock. Served by waitress on port 8080.
+# No shell, no package manager; runs as any UID with a read-only root. The website that people see is plone-frontend.
+ARG PY_RELEASE=3.13
+ARG BASE_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG PY_RELEASE
+ARG APP_VERSION=6.2.4
+ARG APP_SHA256
+ARG RELSTORAGE_VERSION=4.3.0
+ARG PSYCOPG2_VERSION=2.9.13
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 gcc gcc-c++ "python${PY_RELEASE}-devel-$(rpm -q --qf %{version} python${PY_RELEASE})" libpq-devel libffi-devel && dnf clean all
+RUN set -eux; test -n "${APP_SHA256}"; curl -fsSL -o /tmp/constraints.txt "https://dist.plone.org/release/${APP_VERSION}/constraints.txt"; \
+    echo "${APP_SHA256}  /tmp/constraints.txt" | sha256sum -c -; \
+    python${PY_RELEASE} -m venv /opt/plone; /opt/plone/bin/pip install -q --no-cache-dir -c /tmp/constraints.txt pip setuptools wheel; \
+    /opt/plone/bin/pip install -q --no-cache-dir -c /tmp/constraints.txt Plone "RelStorage==${RELSTORAGE_VERSION}" "psycopg2==${PSYCOPG2_VERSION}"; \
+    /opt/plone/bin/pip check
+COPY build.py /tmp/build.py
+# Small changes to the packages (see build.py), translations and bytecode, so nothing has to be written at run time.
+RUN set -eux; /opt/plone/bin/python /tmp/build.py /opt/plone/lib/python${PY_RELEASE}/site-packages; \
+    /opt/plone/bin/pip freeze --all > /opt/plone/requirements.lock; /opt/plone/bin/pip uninstall -q -y pip wheel; \
+    find /opt/plone/lib -type d -name tests -path '*/site-packages/*' ! -path '*/plone/app/testing*' ! -path '*/Testing/*' -prune -exec rm -rf {} +; \
+    /opt/plone/bin/python -m compileall -q -j 0 --invalidation-mode unchecked-hash /opt/plone/lib >/dev/null || true
+
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install libpq libstdc++ poppler-utils; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf; \
+    for p in bash coreutils coreutils-single coreutils-common grep sed findutils gnulib-l10n; do \
+      ! rpm --root /rootfs -q "$p" >/dev/null 2>&1 || rpm --root /rootfs -e --nodeps --noscripts "$p"; \
+    done; \
+    cp -a /opt/plone /rootfs/opt/; mkdir -p /rootfs/var/lib/plone; chgrp 0 /rootfs/var/lib/plone; chmod 0775 /rootfs/var/lib/plone
+COPY rootfs/ /rootfs/
+RUN set -eux; chmod -R a+rX,go-w /rootfs/opt/plone /rootfs/usr/local/lib/plone; \
+    ! find /rootfs \( -path '*/bin/sh' -o -path '*/bin/bash' -o -path '*/bin/dnf*' -o -path '*/bin/microdnf' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=6.2.4
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="plone" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Plone ${APP_VERSION} backend on Red Hat's hardened Python 3.13" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="GPL-2.0-only" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="plone" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Plone ${APP_VERSION} backend, content management" \
+      description="Plone backend on Red Hat's hardened Python 3.13, content in PostgreSQL or in files. No package manager, runs as any UID." \
+      io.k8s.display-name="Plone ${APP_VERSION} backend" \
+      io.openshift.tags="plone,cms,portal,python" \
+      io.openshift.expose-services="8080:http"
+ENV PATH=/opt/plone/bin:/usr/local/bin:/usr/bin PYTHONPATH=/usr/local/lib/plone PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 LANG=C.UTF-8 TZ=UTC HOME=/tmp
+WORKDIR /var/lib/plone
+VOLUME /var/lib/plone
+EXPOSE 8080
+USER 65532
+ENTRYPOINT ["/opt/plone/bin/python", "-m", "plone_image"]
+CMD ["start"]

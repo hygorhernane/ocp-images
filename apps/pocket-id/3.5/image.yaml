@@ -1,0 +1,9 @@
+name: pocket-id
+version: "3.5.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://pocket-id.org
+license: BSD-2-Clause
+sha256_amd64: dc4663edb8b1978b8a3fabc4b2fc9b0ad0e92018dd38535731960a12dd94d126   # the project's own checksum list
+sha256_arm64: 7464690c68d406ecc716f5d9706685a0977e5a3e3e06fbf54d454d8af2cbfddc

@@ -1,0 +1,50 @@
+#!/usr/bin/php
+<?php
+// Installs Joomla into an empty database with Joomla's own command-line installer, from environment variables.
+// The installer ends by deleting its own folder; here it sits read-only outside the web root, so that one step is
+// expected to fail and is reported as such. Variables: JOOMLA_DB_TYPE (mysqli or pgsql), JOOMLA_DB_HOST,
+// JOOMLA_DB_NAME, JOOMLA_DB_USER, JOOMLA_DB_PASSWORD, JOOMLA_DB_PREFIX (jos_), JOOMLA_SITE_NAME,
+// JOOMLA_ADMIN_USER (real name), JOOMLA_ADMIN_USERNAME, JOOMLA_ADMIN_PASSWORD, JOOMLA_ADMIN_EMAIL.
+// Any variable can also be read from a file: set NAME_FILE.
+umask(0002);
+function env_or(string $name, ?string $default = null): ?string {
+    $file = getenv($name . '_FILE');
+    if ($file !== false && $file !== '') { return rtrim((string) file_get_contents($file), "\r\n"); }
+    $v = getenv($name);
+    return ($v === false || $v === '') ? $default : $v;
+}
+$cfgdir = getenv('JOOMLA_DATA_DIR') ?: '/var/joomla';
+$stub = "<?php\nclass JConfig {}   // placeholder written by joomla-install; replaced when the install finishes\n";
+if (is_file("$cfgdir/configuration.php") && file_get_contents("$cfgdir/configuration.php") !== $stub
+    && filesize("$cfgdir/configuration.php") > 10) { echo "Joomla is already installed\n"; exit(0); }
+foreach (['JOOMLA_ADMIN_PASSWORD', 'JOOMLA_DB_PASSWORD'] as $req) {
+    if (env_or($req) === null) { fwrite(STDERR, "$req (or {$req}_FILE) is required\n"); exit(2); }
+}
+// The installer's requirement check wants the code folder writable unless configuration.php already exists and is
+// writable, and it loads an existing file as the JConfig class: an empty class in the data volume passes both. The
+// installer then writes the real configuration over it.
+file_put_contents("$cfgdir/configuration.php", $stub, LOCK_EX); chmod("$cfgdir/configuration.php", 0660);
+$args = ['/usr/bin/php', '/usr/share/joomla/installation/joomla.php', 'install', '--no-interaction',
+    '--site-name=' . env_or('JOOMLA_SITE_NAME', 'Joomla'),
+    '--admin-user=' . env_or('JOOMLA_ADMIN_USER', 'Administrator'),
+    '--admin-username=' . env_or('JOOMLA_ADMIN_USERNAME', 'admin'),
+    '--admin-password=' . env_or('JOOMLA_ADMIN_PASSWORD'),
+    '--admin-email=' . env_or('JOOMLA_ADMIN_EMAIL', 'admin@example.com'),
+    '--db-type=' . env_or('JOOMLA_DB_TYPE', 'mysqli'),
+    '--db-host=' . env_or('JOOMLA_DB_HOST', 'mysql'),
+    '--db-user=' . env_or('JOOMLA_DB_USER', 'joomla'),
+    '--db-pass=' . env_or('JOOMLA_DB_PASSWORD'),
+    '--db-name=' . env_or('JOOMLA_DB_NAME', 'joomla'),
+    '--db-prefix=' . env_or('JOOMLA_DB_PREFIX', 'jos_'),
+    '--db-encryption=0'];
+$p = proc_open($args, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);   // array form: no shell
+$out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+$rc = proc_close($p);
+// The admin password is in the arguments, never in the output; print what the installer said.
+echo $out;
+$configured = str_contains($out, 'Writing configuration.php and additional setup ...OK') && is_file("$cfgdir/configuration.php");
+if ($rc !== 0 && $configured && str_contains($out, 'Unable to delete installation folder')) {
+    echo "Installed. The installer folder is read-only outside the web root, as designed, so it was not deleted.\n";
+    exit(0);
+}
+exit($rc);

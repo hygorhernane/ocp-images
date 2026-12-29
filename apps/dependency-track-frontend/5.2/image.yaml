@@ -1,0 +1,8 @@
+name: dependency-track-frontend
+version: "5.2.3"
+revision: 1
+base: registry.access.redhat.com/hi/nginx:1.30   # builder: 1.30-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://dependencytrack.org
+license: Apache-2.0
+sha256: 0a9d8dce46d98785acb2428a5cd9075d37ffb23656c5d37817b7d76a87a36554

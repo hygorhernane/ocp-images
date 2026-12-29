@@ -1,0 +1,39 @@
+# Dependency-Track 5.2.3: follows the vulnerabilities of your software from its SBOMs (API server).
+# The project's own release (SHA-256 pinned) on Red Hat's hardened OpenJDK 25. No shell, no package manager. Runs
+# as any UID with a read-only root; data in /data.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:25-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:25-runtime-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=5.2.3
+ARG APP_SHA256=fdd5ff6fc43552cb38bd4bf9ee716e2fccf4cdac87cd4fdb9404b6dc61cb10e0
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://github.com/DependencyTrack/dependency-track/releases/download/${APP_VERSION}/dependency-track-apiserver-dist.tar.gz"; echo "$APP_SHA256  app.dl" | sha256sum -c -; \
+    mkdir app; tar -xzf app.dl -C app; mkdir -p /rootfs/opt/dependency-track/lib-external; cp -r app/. /rootfs/opt/dependency-track/; chmod -R a+rX,go-w /rootfs/opt/dependency-track; \
+    mkdir -p /rootfs/data; chgrp 0 /rootfs/data; chmod 0775 /rootfs/data
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=5.2.3
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="dependency-track" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Dependency-Track ${APP_VERSION} on Red Hat's hardened OpenJDK 25, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="dependency-track" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Dependency-Track ${APP_VERSION}, follows the vulnerabilities of your software from its SBOMs (API server)" \
+      description="Dependency-Track on Red Hat's hardened OpenJDK 25. No package manager, runs as any UID." \
+      io.k8s.display-name="Dependency-Track ${APP_VERSION}" \
+      io.openshift.tags="dependency-track,sbom,security" \
+      io.openshift.expose-services="8080:http,9000:management"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC DT_DATA_DIRECTORY=/data
+WORKDIR /opt/dependency-track
+VOLUME /data
+EXPOSE 8080 9000
+USER 65532
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "--add-opens", "java.base/java.util.concurrent=ALL-UNNAMED", "--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow", "-Djdk.http.auth.tunneling.disabledSchemes=", "-cp", "dependency-track-apiserver.jar:lib/*:lib-external/*", "org.dependencytrack.Application"]
+CMD ["-context", "/"]

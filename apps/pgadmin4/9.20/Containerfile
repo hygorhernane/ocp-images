@@ -1,0 +1,55 @@
+# pgadmin4: pgAdmin (web administration for PostgreSQL) on Red Hat's hardened Python 3.13 (Red Hat Hardened Images).
+# The wheel from PyPI (SHA-256 pinned) with the PostgreSQL client programs. No shell, no package manager; runs as any
+# UID with a read-only root; data in /var/lib/pgadmin.
+ARG PY_RELEASE=3.13
+ARG BASE_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG PY_RELEASE
+ARG APP_VERSION=9.20
+ARG APP_SHA256=86a5f4646af424c4e5d05e32afeb3b9673bce58bd8b565157707ff53d693f3e7
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 gcc gcc-c++ tar gzip "python${PY_RELEASE}-devel-$(rpm -q --qf %{version} python${PY_RELEASE})" libpq-devel krb5-devel libffi-devel openssl-devel && dnf clean all
+RUN set -eux; python${PY_RELEASE} -m venv /opt/venv; /opt/venv/bin/pip install --no-cache-dir --upgrade pip; \
+    curl -fsSL -o "/tmp/pgadmin4-${APP_VERSION}-py3-none-any.whl" "https://files.pythonhosted.org/packages/py3/p/pgadmin4/pgadmin4-${APP_VERSION}-py3-none-any.whl"; echo "$APP_SHA256  /tmp/pgadmin4-${APP_VERSION}-py3-none-any.whl" | sha256sum -c -; \
+    /opt/venv/bin/pip install --no-cache-dir "/tmp/pgadmin4-${APP_VERSION}-py3-none-any.whl" gunicorn; mkdir -p /etc/pgadmin; ln -s /opt/venv/lib/python${PY_RELEASE}/site-packages/pgadmin4 /opt/venv/pgadmin4; \
+    /opt/venv/bin/pip freeze > /opt/venv/requirements.txt; /opt/venv/bin/pip uninstall -y pip; find /opt/venv -name '__pycache__' -prune -exec rm -rf {} +
+
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install postgresql libpq libstdc++ krb5-libs; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf; \
+    for p in bash coreutils coreutils-single coreutils-common grep sed findutils gnulib-l10n; do \
+      ! rpm --root /rootfs -q "$p" >/dev/null 2>&1 || rpm --root /rootfs -e --nodeps --noscripts "$p"; \
+    done; \
+    cp -a /opt/venv /rootfs/opt/venv; mkdir -p /rootfs/var/lib/pgadmin; chgrp 0 /rootfs/var/lib/pgadmin; chmod 0775 /rootfs/var/lib/pgadmin
+COPY rootfs/ /rootfs/
+RUN set -eux; ! find /rootfs \( -path '*/bin/sh' -o -path '*/bin/bash' -o -path '*/bin/dnf*' -o -path '*/bin/microdnf' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=9.20
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="pgadmin4" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="pgAdmin ${APP_VERSION} on Red Hat's hardened Python 3.13" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="PostgreSQL" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="pgadmin4" version="${APP_VERSION}" release="${REVISION}" \
+      summary="pgAdmin ${APP_VERSION}, web administration for PostgreSQL" \
+      description="pgAdmin on Red Hat's hardened Python 3.13. No package manager, runs as any UID." \
+      io.k8s.display-name="pgAdmin ${APP_VERSION}" \
+      io.openshift.tags="pgadmin,postgresql,database" \
+      io.openshift.expose-services="8080:http"
+ENV PATH=/opt/venv/bin:/usr/local/bin:/usr/bin PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 LANG=C.UTF-8 TZ=UTC HOME=/var/lib/pgadmin
+WORKDIR /var/lib/pgadmin
+VOLUME /var/lib/pgadmin
+EXPOSE 8080
+USER 65532
+ENTRYPOINT ["/usr/local/bin/pgadmin-entrypoint"]
+CMD []

@@ -1,0 +1,9 @@
+name: spicedb
+version: "1.58.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://authzed.com/spicedb
+license: Apache-2.0
+sha256_amd64: 24727b385ebc67242f8aa04a47143737eb2480d84a504b7088712a8496f2783b   # the project's own checksum list
+sha256_arm64: a70154e6c5d23bb6951d535bc261b836aee4de784804d33dfc179beeef7db992

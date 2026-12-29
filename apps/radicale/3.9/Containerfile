@@ -1,0 +1,53 @@
+# Radicale 3.9.4: small server for calendars and address books (CalDAV, CardDAV). On Red Hat's hardened Python
+# 3.13. The project's own package (SHA-256 pinned) with fixed versions of the others. No shell, no package
+# manager; runs as any UID with a read-only root.
+ARG PY_RELEASE=3.13
+ARG BASE_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG PY_RELEASE
+ARG APP_VERSION=3.9.4
+ARG APP_SHA256=876d71495ce62b0ec87a547285a95571b814d5b3f693eb1c341dfdfc3878b36d
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 findutils tar gzip && dnf clean all
+COPY rootfs/ /rootfs-extra/
+RUN set -eux; python${PY_RELEASE} -m venv /opt/venv; /opt/venv/bin/pip install --no-cache-dir --upgrade pip; cd /tmp; \
+    /opt/venv/bin/pip download --no-deps --no-cache-dir "radicale==${APP_VERSION}"; echo "$APP_SHA256  $(ls radicale-*.whl)" | sha256sum -c -; \
+    /opt/venv/bin/pip install --no-cache-dir -c /rootfs-extra/usr/share/radicale/constraints.txt --only-binary :all: ./radicale-*.whl bcrypt argon2-cffi ldap3; \
+    /opt/venv/bin/pip freeze > /opt/venv/requirements.txt; /opt/venv/bin/pip uninstall -y pip; find /opt/venv -name __pycache__ -prune -exec rm -rf {} +; chmod -R a+rX,go-w /opt/venv
+
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install libstdc++ expat; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf; \
+    for p in bash coreutils coreutils-single coreutils-common grep sed findutils gnulib-l10n; do \
+      ! rpm --root /rootfs -q "$p" >/dev/null 2>&1 || rpm --root /rootfs -e --nodeps --noscripts "$p"; \
+    done; cp -a /opt/venv /rootfs/opt/; cp -a /rootfs-extra/. /rootfs/; mkdir -p /rootfs/var/radicale; chgrp 0 /rootfs/var/radicale; chmod 0775 /rootfs/var/radicale; true
+RUN set -eux; ! find /rootfs \( -path '*/bin/sh' -o -path '*/bin/bash' -o -path '*/bin/dnf*' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=3.9.4
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="radicale" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Radicale ${APP_VERSION} on Red Hat's hardened Python 3.13, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="radicale" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Radicale ${APP_VERSION}, small server for calendars and address books (CalDAV, CardDAV)" \
+      description="Radicale on Red Hat's hardened Python 3.13. No package manager, runs as any UID." \
+      io.k8s.display-name="Radicale ${APP_VERSION}" \
+      io.openshift.tags="radicale,caldav,carddav,calendar" \
+      io.openshift.expose-services="5232:http"
+ENV PATH=/opt/venv/bin:/usr/local/bin:/usr/bin PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/tmp RADICALE_CONFIG=/etc/radicale/config
+WORKDIR /tmp
+VOLUME /var/radicale
+EXPOSE 5232
+USER 65532
+ENTRYPOINT ["python3", "-m", "radicale"]

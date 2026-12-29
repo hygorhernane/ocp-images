@@ -1,0 +1,8 @@
+name: bookstack-fpm
+version: "26.12.1"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.bookstackapp.com
+license: MIT
+sha256: 2602da9a92525d83ba5514049c1cfcc45a9a29878cc80f705c60a1a59b60baa1   # GitHub tag archive; dependencies from its composer.lock

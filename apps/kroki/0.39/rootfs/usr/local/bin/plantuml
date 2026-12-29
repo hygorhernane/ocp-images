@@ -1,0 +1,5 @@
+#!/bin/bash
+# Kroki calls PlantUML as a program: Java's own options (-D...) go before the jar.
+j=(); a=()
+for x in "$@"; do case $x in -D*) j+=("$x");; *) a+=("$x");; esac; done
+exec java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xshare:auto -Xmx512m -Djava.awt.headless=true "${j[@]}" -jar /opt/kroki/plantuml.jar "${a[@]}"

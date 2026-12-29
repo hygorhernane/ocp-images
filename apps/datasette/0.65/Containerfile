@@ -1,0 +1,54 @@
+# Datasette 0.65.7: publishes tables as web pages and as an API. On Red Hat's hardened Python 3.13. The project's
+# own package (SHA-256 pinned) with fixed versions of the others. No shell, no package manager; runs as any UID
+# with a read-only root.
+ARG PY_RELEASE=3.13
+ARG BASE_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG PY_RELEASE
+ARG APP_VERSION=0.65.7
+ARG APP_SHA256=7c4469c24061be34643e6a807055d3d39969df9484dd8bc16757c1eb1d2a81df
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 findutils tar gzip && dnf clean all
+COPY rootfs/ /rootfs-extra/
+RUN set -eux; python${PY_RELEASE} -m venv /opt/venv; /opt/venv/bin/pip install --no-cache-dir --upgrade pip; cd /tmp; \
+    /opt/venv/bin/pip download --no-deps --no-cache-dir "datasette==${APP_VERSION}"; echo "$APP_SHA256  $(ls datasette-*.whl)" | sha256sum -c -; \
+    /opt/venv/bin/pip install --no-cache-dir -c /rootfs-extra/usr/share/datasette/constraints.txt --only-binary :all: ./datasette-*.whl; \
+    /opt/venv/bin/pip freeze > /opt/venv/requirements.txt; /opt/venv/bin/pip uninstall -y pip; find /opt/venv -name __pycache__ -prune -exec rm -rf {} +; chmod -R a+rX,go-w /opt/venv
+
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install libstdc++ expat; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf; \
+    for p in bash coreutils coreutils-single coreutils-common grep sed findutils gnulib-l10n; do \
+      ! rpm --root /rootfs -q "$p" >/dev/null 2>&1 || rpm --root /rootfs -e --nodeps --noscripts "$p"; \
+    done; cp -a /opt/venv /rootfs/opt/; cp -a /rootfs-extra/. /rootfs/; mkdir -p /rootfs/data; chgrp 0 /rootfs/data; chmod 0775 /rootfs/data; true
+RUN set -eux; ! find /rootfs \( -path '*/bin/sh' -o -path '*/bin/bash' -o -path '*/bin/dnf*' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=0.65.7
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="datasette" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Datasette ${APP_VERSION} on Red Hat's hardened Python 3.13, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="datasette" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Datasette ${APP_VERSION}, publishes tables as web pages and as an API" \
+      description="Datasette on Red Hat's hardened Python 3.13. No package manager, runs as any UID." \
+      io.k8s.display-name="Datasette ${APP_VERSION}" \
+      io.openshift.tags="datasette,open-data,sqlite,api" \
+      io.openshift.expose-services="8080:http"
+ENV PATH=/opt/venv/bin:/usr/local/bin:/usr/bin PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/tmp 
+WORKDIR /tmp
+VOLUME /data
+EXPOSE 8080
+USER 65532
+ENTRYPOINT ["datasette"]
+CMD ["serve", "/data", "--host", "0.0.0.0", "--port", "8080"]

@@ -1,0 +1,36 @@
+# Jitsi Meet web client (the official built files) on our nginx: serves the app on 8080 and passes XMPP
+# (websocket and BOSH) to Prosody and the bridge websocket to the videobridge. config.js and the proxy targets
+# are written into /tmp at start from variables. Any UID, read-only root.
+ARG BASE_IMAGE=quay.io/hygorhernane/nginx:1.26
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG DEB=jitsi-meet-web_1.0.9754-1_all.deb
+ARG DEB_SHA256=9dc4378207581b1b786020addd85154f96056e46065973540b3e1f52053b1c11
+RUN microdnf -y install binutils tar zstd && microdnf clean all
+RUN set -eux; test -n "${DEB_SHA256}"; curl -fsSLo /tmp/pkg.deb "https://download.jitsi.org/stable/${DEB}"; \
+    echo "${DEB_SHA256}  /tmp/pkg.deb" | sha256sum -c -; mkdir /x; cd /x; ar x /tmp/pkg.deb; tar --zstd -xf data.tar.zst; \
+    rm -f /tmp/pkg.deb data.tar.zst control.tar.* debian-binary
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=2
+USER 0
+COPY --from=fetch /x/usr/share/jitsi-meet /usr/share/jitsi-meet
+COPY rootfs/ /
+RUN chmod 0755 /usr/local/bin/jitsi-web-entrypoint && ln -sf /tmp/jitsi/config.js /usr/share/jitsi-meet/config.js
+LABEL org.opencontainers.image.title="jitsi-web" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Jitsi Meet web client on nginx" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="jitsi-web" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Jitsi Meet web client on nginx" \
+      description="Jitsi Meet web client on nginx. Part of Jitsi Meet stable-${APP_VERSION}, from Jitsi's signed package repository. Any UID." \
+      io.k8s.display-name="jitsi-web ${APP_VERSION}" \
+      io.openshift.expose-services="8080:http" \
+      io.openshift.tags="jitsi,video-conferencing,webrtc,nginx"
+USER 1001
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/jitsi-web-entrypoint"]
+CMD ["nginx", "-g", "daemon off;"]

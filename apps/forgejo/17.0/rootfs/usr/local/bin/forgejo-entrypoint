@@ -1,0 +1,15 @@
+#!/bin/bash
+# Prepares /var/lib/forgejo and the settings, then runs forgejo. Works with any UID (OpenShift restricted-v2).
+set -euo pipefail
+umask 0007
+ini=${FORGEJO_APP_INI:-/var/lib/forgejo/custom/conf/app.ini}
+mkdir -p "$(dirname "$ini")" /var/lib/forgejo/{data,git/repositories,git/lfs,home} /tmp/forgejo
+[ -f "$ini" ] || cp /etc/forgejo/app.ini "$ini"
+# Forgejo refuses to start unless RUN_USER is the user it runs as; with a random UID that is the UID's name or number.
+export USER=${USER:-$(id -un 2>/dev/null || id -u)}
+export FORGEJO____RUN_USER=$USER
+gawk -f /usr/local/lib/forgejo/env-to-ini.awk "$ini" > "$ini.new" && cat "$ini.new" > "$ini" && rm "$ini.new"
+case "${1:-}" in
+  web|admin|doctor|migrate|migrate-storage|dump|restore-repo|manager|hook|serv|keys|actions) exec forgejo "$@" --config "$ini" ;;
+  *) exec "$@" ;;
+esac

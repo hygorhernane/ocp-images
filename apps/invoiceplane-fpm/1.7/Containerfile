@@ -1,0 +1,45 @@
+# invoiceplane-fpm: InvoicePlane (invoices, quotes and payments for a small organisation) on our hardened php-fpm 8.5
+# (Red Hat Hardened Images: no shell, no package manager). Serves FastCGI on port 9000; the generic nginx image is the
+# web front (nginx-site.conf). The code is read-only; data in /var/invoiceplane (a volume).
+ARG BASE_IMAGE=quay.io/hygorhernane/php-fpm:8.5.14
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG APP_VERSION
+ARG APP_SHA256
+RUN microdnf -y install tar gzip unzip findutils && microdnf clean all
+RUN set -eux; \
+    test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; exit 1; }; \
+    curl -fsSL -o /tmp/app.dl "https://github.com/InvoicePlane/InvoicePlane/releases/download/v${APP_VERSION}/v${APP_VERSION}.zip"; echo "${APP_SHA256}  /tmp/app.dl" | sha256sum -c -; \
+    mkdir -p /src/app /out/usr/share/invoiceplane /out/var; cd /src/app; \
+    unzip -q /tmp/app.dl; mv ip/* .; rm -rf ip AGENTS.md CLAUDE.md compose.yml docker-compose.yml crowdin.yml Gruntfile.js htaccess package.json yarn.lock phpcs.xml phpstan* pint.json rector.php resources/docker; \
+    mv ipconfig.php.example ipconfig.php; mv uploads storage /out/usr/share/invoiceplane/; rm -rf application/logs application/cache; \
+    ln -s /tmp/invoiceplane/logs application/logs; ln -s /tmp/invoiceplane/cache application/cache; ln -s /var/invoiceplane/uploads uploads; ln -s /var/invoiceplane/storage storage; \
+    install -d -m 2775 /out/var/invoiceplane; chmod -R u=rwX,g=rX,o=rX /src/app /out/usr/share/invoiceplane
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=1
+COPY --from=fetch --chown=0:0 /src/app/ /var/www/html/
+COPY --from=fetch --chown=0:0 /out/usr/share/invoiceplane/ /usr/share/invoiceplane/
+COPY rootfs/ /
+# The base has no shell: the data folder is made in the build stage and copied in (group 0, group-writable).
+COPY --from=fetch --chown=65532:0 /out/var/ /var/
+USER 65532
+
+LABEL org.opencontainers.image.title="invoiceplane-fpm" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="InvoicePlane ${APP_VERSION} (PHP-FPM) for OpenShift and Kubernetes" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="invoiceplane-fpm" version="${APP_VERSION}" release="${REVISION}" \
+      summary="InvoicePlane ${APP_VERSION}, invoices, quotes and payments for a small organisation" \
+      description="InvoicePlane ${APP_VERSION} on hardened PHP-FPM 8.5 (no shell, no package manager). Code read-only; data in /var/invoiceplane." \
+      io.k8s.display-name="InvoicePlane ${APP_VERSION} (PHP-FPM)" \
+      io.openshift.expose-services="9000:fastcgi" \
+      io.openshift.tags="invoiceplane,invoices,php"
+
+ENV SETUP_COMPLETED=true DISABLE_SETUP=true REMOVE_INDEXPHP=true SESS_SAVE_PATH=/tmp/invoiceplane/sessions SESS_MATCH_IP=false DB_PORT=3306
+VOLUME /var/invoiceplane
+ENTRYPOINT ["/usr/local/bin/invoiceplane-entrypoint"]
+CMD ["/usr/sbin/php-fpm", "--nodaemonize", "--fpm-config", "/etc/php-fpm.conf"]

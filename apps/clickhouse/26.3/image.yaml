@@ -1,0 +1,9 @@
+name: clickhouse
+version: "26.3.87.14"
+revision: 1
+base: registry.access.redhat.com/hi/core-runtime:2.43   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://clickhouse.com
+license: Apache-2.0
+sha256_amd64: 91c5c383e7066e31516288f50efe329af8d778970604d507b4984a38b9c6223f   # GitHub release asset digest
+sha256_arm64: 96be0c9cd3543f1cb773dd18f311f7a0c1df64e21d1bba7707bd0e5035c1cd1a

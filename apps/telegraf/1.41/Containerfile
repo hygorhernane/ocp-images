@@ -1,0 +1,46 @@
+# Telegraf 1.41.0: collects measurements from hundreds of kinds of sources.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; keeps nothing on disk.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip xz unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=1.41.0
+ARG SHA256_AMD64=8e10ad9f5e9fec08050bdefb435fb34618cc86fde6d0fabb0eae1ace3192ccdd
+ARG SHA256_ARM64=c7cc404ac022246f6a1d02b697954013a902366296943237b828b286602e1b5c
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/telegraf; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=amd64; sum=$SHA256_AMD64; url="https://dl.influxdata.com/telegraf/releases/telegraf-${APP_VERSION}_linux_amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://dl.influxdata.com/telegraf/releases/telegraf-${APP_VERSION}_linux_arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/telegraf-${APP_VERSION}/usr/bin/telegraf" /rootfs/usr/local/bin/telegraf; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/telegraf/ \;
+RUN mkdir -p /rootfs/etc/telegraf/telegraf.d
+COPY rootfs/ /rootfs/
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=1.41.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="telegraf" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Telegraf ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="telegraf" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Telegraf ${APP_VERSION}, collects measurements from hundreds of kinds of sources" \
+      description="The Telegraf release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Telegraf ${APP_VERSION}" \
+      io.openshift.tags="telegraf,metrics,monitoring" \
+      io.openshift.expose-services="9273:metrics"
+ENV HOME=/tmp TZ=UTC
+EXPOSE 9273
+USER 65532
+ENTRYPOINT ["/usr/local/bin/telegraf"]
+CMD ["--config", "/etc/telegraf/telegraf.conf", "--config-directory", "/etc/telegraf/telegraf.d"]

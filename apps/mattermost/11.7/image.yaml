@@ -1,0 +1,9 @@
+name: mattermost
+version: "11.7.18"
+revision: 1
+base: registry.access.redhat.com/hi/core-runtime:2.43
+platforms: [linux/amd64, linux/arm64]
+upstream: https://mattermost.com
+license: MIT
+sha256_amd64: 3e6622ffbdfdea8a8d47fe15f1b3b8a97aadd96f0c4c4dea222b3d172ac2ec16
+sha256_arm64: c05f2f45be603145ce5650b346956c9abbde9f1cf9972f7888e64ce504be7709

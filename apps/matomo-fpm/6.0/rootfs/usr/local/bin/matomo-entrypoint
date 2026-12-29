@@ -1,0 +1,37 @@
+#!/usr/bin/php
+<?php
+// Kubernetes adds <SERVICE>_PORT=tcp://<ip>:<port> for every Service in the namespace ("service links"). A Service
+// named like one of the settings (drupal-db -> DRUPAL_DB_PORT, redis -> REDIS_PORT, db -> DB_PORT) would override it,
+// so drop exactly those variables: a tcp:// value whose <NAME>_PORT_<port>_TCP partner Kubernetes sets with it.
+function oc_clean_env(): array {
+    $env = getenv();
+    foreach ($env as $k => $v) {
+        if (str_ends_with($k, '_PORT') && preg_match('#^(tcp|udp|sctp)://[0-9A-Fa-f.:\[\]]+:([0-9]+)$#', $v, $m)
+            && isset($env[$k . '_' . $m[2] . '_' . strtoupper($m[1])])) {
+            unset($env[$k]);
+        }
+    }
+    return $env;
+}
+umask(0002);   // new files and folders group-writable: OpenShift runs us as a random UID in group 0
+// Prepares /var/matomo on a fresh volume (any UID, group 0): config/, tmp/ and misc-user/ (seeded from the image).
+// Then runs the command.
+$d = getenv('MATOMO_DATA_DIR') ?: '/var/matomo';
+foreach (['config', 'tmp'] as $sub) { if (!is_dir("$d/$sub")) { mkdir("$d/$sub", 0775, true); } }
+if (!is_dir("$d/misc-user")) {
+    mkdir("$d/misc-user", 0775, true);
+    foreach (new FilesystemIterator('/usr/share/matomo/misc-user') as $f) {
+        if ($f->isFile()) { copy($f->getPathname(), "$d/misc-user/" . $f->getFilename()); }
+    }
+}
+// Replace this process with the command (no shell in the image).
+$cmd = array_slice($argv, 1);
+$bin = $cmd[0] ?? '';
+if ($bin !== '' && $bin[0] !== '/') {
+    foreach (explode(':', getenv('PATH') ?: '/usr/local/bin:/usr/bin:/usr/sbin') as $dir) {
+        if (is_executable("$dir/$bin")) { $bin = "$dir/$bin"; break; }
+    }
+}
+pcntl_exec($bin, array_slice($cmd, 1), oc_clean_env());
+fwrite(STDERR, 'cannot run: ' . ($cmd[0] ?? '(none)') . "\n");
+exit(127);

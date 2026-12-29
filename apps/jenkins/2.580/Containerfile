@@ -1,0 +1,46 @@
+# Jenkins 2.580.3: automation server for builds and deployments (long-term support line).
+# The project's own release (SHA-256 pinned) on Red Hat's hardened OpenJDK 21. Adds only fonts and Git. No package manager. Runs as any UID with a read-only root; data in /var/jenkins_home.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=2.580.3
+ARG APP_SHA256=39f69dbd41d78b050183684f81e2eb581bf032ed1c529e5d8fa8884b5fd062e2
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      fontconfig google-noto-sans-vf-fonts git-core; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf* /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://get.jenkins.io/war-stable/${APP_VERSION}/jenkins.war"; echo "$APP_SHA256  app.dl" | sha256sum -c -; \
+    mkdir -p /rootfs/opt/jenkins; install -m 0644 app.dl /rootfs/opt/jenkins/jenkins.war; \
+    mkdir -p /rootfs/var/jenkins_home; chgrp 0 /rootfs/var/jenkins_home; chmod 0775 /rootfs/var/jenkins_home
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=2.580.3
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="jenkins" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Jenkins ${APP_VERSION} on Red Hat's hardened OpenJDK 21, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="jenkins" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Jenkins ${APP_VERSION}, automation server for builds and deployments (long-term support line)" \
+      description="Jenkins on Red Hat's hardened OpenJDK 21. No package manager, runs as any UID." \
+      io.k8s.display-name="Jenkins ${APP_VERSION}" \
+      io.openshift.tags="jenkins,ci" \
+      io.openshift.expose-services="8080:http,50000:agents"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC JAVA_HOME=/usr/lib/jvm/java-21-openjdk PATH=/usr/local/bin:/usr/bin JENKINS_HOME=/var/jenkins_home JENKINS_SLAVE_AGENT_PORT=50000
+VOLUME /var/jenkins_home
+EXPOSE 8080 50000
+USER 65532
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-Djava.awt.headless=true", "-jar", "/opt/jenkins/jenkins.war"]
+CMD ["--httpPort=8080"]

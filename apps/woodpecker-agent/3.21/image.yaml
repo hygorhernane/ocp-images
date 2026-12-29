@@ -1,0 +1,9 @@
+name: woodpecker-agent
+version: "3.21.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://woodpecker-ci.org
+license: Apache-2.0
+sha256_amd64: eae3f45dde45926919017c45e873a82009d32f056df3ad4bbaf3c12946be39f7   # the project's own checksum list
+sha256_arm64: b772181c45607434d2fbb2b50cbdae99f3fd08e6aff47e218ed7f6ac3c0c1ad0

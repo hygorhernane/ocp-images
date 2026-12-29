@@ -1,0 +1,9 @@
+name: vikunja
+version: "2.9.1"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://vikunja.io
+license: AGPL-3.0-or-later
+sha256_amd64: 9c937b7dc63fcf2edecd1ca5ef95cfa70655580e98228205e16c17f9f4019186   # GitHub release asset digest
+sha256_arm64: de992579d02043d9500ea6b1b330fc2b2e63ee73646e683b2785e8bee25c7689

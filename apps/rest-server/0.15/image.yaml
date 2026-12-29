@@ -1,0 +1,9 @@
+name: rest-server
+version: "0.15.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/restic/rest-server
+license: BSD-2-Clause
+sha256_amd64: 822e3d7211077305ec358a8c6548ef46307ae53f71bc6a4a6da72ac53e35e007   # GitHub release asset digest
+sha256_arm64: 1ed250ee1cc6229ca0d22085616292233d9714d4820bf5e4c37e1b29fc4de8ea

@@ -1,0 +1,45 @@
+# Mailpit 1.35.1: test mail server: catches mail and shows it in a web page.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /data.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=1.35.1
+ARG SHA256_AMD64=f4c0d62fcb32faa9747037990dc7667a255224055c9ed482511448fd85e94e20
+ARG SHA256_ARM64=50d1fbf5d9bb63c0eb283ec6061ae3bbe22ad37ec18115687303355514730874
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/mailpit; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/axllent/mailpit/releases/download/v${APP_VERSION}/mailpit-linux-amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/axllent/mailpit/releases/download/v${APP_VERSION}/mailpit-linux-arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/mailpit" /rootfs/usr/local/bin/mailpit; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/mailpit/ \;; \
+    mkdir -p /rootfs/data; chmod 0775 /rootfs/data
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=1.35.1
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="mailpit" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Mailpit ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="mailpit" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Mailpit ${APP_VERSION}, test mail server: catches mail and shows it in a web page" \
+      description="The Mailpit release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Mailpit ${APP_VERSION}" \
+      io.openshift.tags="mailpit,smtp,testing" \
+      io.openshift.expose-services="8025:http,1025:smtp"
+ENV MP_DATABASE=/data/mailpit.db MP_DISABLE_VERSION_CHECK=true HOME=/tmp TZ=UTC
+VOLUME /data
+EXPOSE 8025 1025
+USER 65532
+ENTRYPOINT ["/usr/local/bin/mailpit"]

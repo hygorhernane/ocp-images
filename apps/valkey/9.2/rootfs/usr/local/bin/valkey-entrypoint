@@ -1,0 +1,11 @@
+#!/bin/sh
+# Adds --requirepass from VALKEY_PASSWORD or VALKEY_PASSWORD_FILE, so the password never sits in the config.
+set -eu
+if [ -n "${VALKEY_PASSWORD_FILE:-}" ] && [ -r "$VALKEY_PASSWORD_FILE" ]; then
+  VALKEY_PASSWORD=$(cat "$VALKEY_PASSWORD_FILE")
+fi
+if [ "${1:-}" = "valkey-server" ] && [ -n "${VALKEY_PASSWORD:-}" ]; then
+  shift
+  exec valkey-server "$@" --requirepass "$VALKEY_PASSWORD"
+fi
+exec "$@"

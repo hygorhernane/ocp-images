@@ -1,0 +1,49 @@
+# Openfire 5.1.2: chat server for the XMPP protocol.
+# The project's own release (SHA-256 pinned) on Red Hat's hardened OpenJDK 21. Adds only the small tools its start
+# scripts need. No package manager. Runs as any UID with a read-only root; data in /var/lib/openfire.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=5.1.2
+ARG APP_SHA256=0f45006e319fb36bf869ef9ca3a3bef930a1bd683a792883b0b0b4c9a3974680
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      bash coreutils-single; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf* /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://github.com/igniterealtime/Openfire/releases/download/v${APP_VERSION}/openfire_5_1_2.tar.gz"; echo "$APP_SHA256  app.dl" | sha256sum -c -; \
+    tar -xzf app.dl -C /rootfs/opt; cd /rootfs/opt/openfire; mkdir -p /rootfs/usr/share/openfire; mv conf plugins /rootfs/usr/share/openfire/; rm -rf bin documentation logs resources/nativeAuth; chmod -R a+rX,go-w /rootfs/opt/openfire /rootfs/usr/share/openfire; cd /tmp; \
+    mkdir -p /rootfs/var/lib/openfire; chgrp 0 /rootfs/var/lib/openfire; chmod 0775 /rootfs/var/lib/openfire
+COPY rootfs/ /rootfs/
+RUN chmod 0755 /rootfs/usr/local/bin/openfire-entrypoint
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=5.1.2
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="openfire" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Openfire ${APP_VERSION} on Red Hat's hardened OpenJDK 21, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="openfire" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Openfire ${APP_VERSION}, chat server for the XMPP protocol" \
+      description="Openfire on Red Hat's hardened OpenJDK 21. No package manager, runs as any UID." \
+      io.k8s.display-name="Openfire ${APP_VERSION}" \
+      io.openshift.tags="openfire,xmpp,chat" \
+      io.openshift.expose-services="9090:admin,5222:xmpp,7070:http-bind"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC JAVA_HOME=/usr/lib/jvm/java-21-openjdk PATH=/usr/local/bin:/usr/bin
+WORKDIR /opt/openfire
+VOLUME /var/lib/openfire
+EXPOSE 9090 5222 7070
+USER 65532
+ENTRYPOINT ["/usr/local/bin/openfire-entrypoint"]

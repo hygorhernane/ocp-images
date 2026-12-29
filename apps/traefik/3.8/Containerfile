@@ -1,0 +1,38 @@
+# Traefik reverse proxy 3.8.3: the upstream release binary (SHA-256 pinned per architecture, from the GitHub release)
+# on UBI 10 minimal. Any UID.
+ARG BASE_IMAGE=registry.access.redhat.com/ubi10/ubi-minimal:latest
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG TARGETARCH=amd64
+ARG APP_VERSION=3.8.3
+ARG SHA256_amd64=363fd1d499dd6a17b9acab8650a254f9d3581f115c0d46c8f6ad21fc98743cd1
+ARG SHA256_arm64=eba6d6d2ba625e757aa1c4eb0556aff69427939defa769199e45792d4b6dea23
+RUN microdnf -y install tar gzip && microdnf clean all
+WORKDIR /out
+RUN set -eux; sum=$(eval echo "\$SHA256_${TARGETARCH}"); \
+    curl -fsSLo app.tgz "https://github.com/traefik/traefik/releases/download/v${APP_VERSION}/traefik_v${APP_VERSION}_linux_${TARGETARCH}.tar.gz"; \
+    echo "$sum  app.tgz" | sha256sum -c -; \
+    tar -xzf app.tgz traefik; rm app.tgz; chmod 0755 traefik
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=3.8.3
+ARG REVISION=2
+COPY --from=fetch /out/ /usr/local/bin/
+USER 0
+USER 1001
+LABEL org.opencontainers.image.title="traefik" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Traefik reverse proxy ${APP_VERSION} on UBI 10, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="traefik" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Traefik reverse proxy ${APP_VERSION}" \
+      description="Traefik reverse proxy ${APP_VERSION}, upstream release binary on UBI 10 minimal. Any UID." \
+      io.k8s.display-name="traefik ${APP_VERSION}" \
+      io.openshift.expose-services="8080:http" \
+      io.openshift.tags="traefik,proxy,ingress"
+ENV HOME=/tmp
+EXPOSE 8080 8443 9000
+ENTRYPOINT ["/usr/local/bin/traefik"]
+CMD ["--entryPoints.web.address=:8080", "--entryPoints.traefik.address=:9000", "--ping=true", "--api.dashboard=false", "--log.level=INFO"]

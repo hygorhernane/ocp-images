@@ -1,0 +1,8 @@
+name: privatebin-fpm
+version: "2.1.1"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://privatebin.info
+license: Zlib
+sha256: 4612defcabdc669513f91983e18d5cf5f929d326b8b7fe5bdfb206afb8b0f63e   # GitHub tag archive

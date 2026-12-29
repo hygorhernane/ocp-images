@@ -1,0 +1,8 @@
+name: self-service-password-fpm
+version: "1.8.2"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://ltb-project.org/documentation/self-service-password
+license: GPL-2.0-or-later
+sha256: 523ab97d4ef3535c1e382806b718af87cad8d8bbdfc103f887825419d70ffe97   # archive on the project's site; it publishes no checksum

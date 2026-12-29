@@ -1,0 +1,42 @@
+# self-service-password-fpm: Self Service Password (people change or reset their own LDAP or Active Directory
+# password) on our hardened php-fpm 8.5 (Red Hat Hardened Images: no shell, no package manager). Serves FastCGI on
+# port 9000; the generic nginx image is the web front (nginx-site.conf). The code is read-only and nothing is stored.
+ARG BASE_IMAGE=quay.io/hygorhernane/php-fpm:8.5.14
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG APP_VERSION
+ARG APP_SHA256
+RUN microdnf -y install tar gzip unzip findutils && microdnf clean all
+RUN set -eux; \
+    test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; exit 1; }; \
+    curl -fsSL -o /tmp/app.dl "https://ltb-project.org/archives/ltb-project-self-service-password-${APP_VERSION}.tar.gz"; echo "${APP_SHA256}  /tmp/app.dl" | sha256sum -c -; \
+    mkdir -p /src/app /out/usr/share/self-service-password /out/var; cd /src/app; \
+    tar -xzf /tmp/app.dl --strip-components=1; rm -f conf/config.inc.local.php; ln -s /etc/self-service-password/config.inc.local.php conf/config.inc.local.php; \
+    curl -fsSL -o /tmp/smarty.tgz "https://github.com/smarty-php/smarty/archive/refs/tags/v4.6.5.tar.gz"; echo "f64e7700824a2246ae5d1986725dadc9084555512c9b11f6c19ff55021a50b80  /tmp/smarty.tgz" | sha256sum -c -; \
+    mkdir -p smarty; tar -xzf /tmp/smarty.tgz -C smarty --strip-components=1 smarty-4.6.5/libs smarty-4.6.5/LICENSE; \
+    chmod -R u=rwX,g=rX,o=rX /src/app /out/usr/share/self-service-password
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=1
+COPY --from=fetch --chown=0:0 /src/app/ /var/www/html/
+COPY --from=fetch --chown=0:0 /out/usr/share/self-service-password/ /usr/share/self-service-password/
+COPY rootfs/ /
+USER 65532
+
+LABEL org.opencontainers.image.title="self-service-password-fpm" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Self Service Password ${APP_VERSION} (PHP-FPM) for OpenShift and Kubernetes" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="GPL-2.0-or-later" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="self-service-password-fpm" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Self Service Password ${APP_VERSION}, people change or reset their own LDAP or Active Directory password" \
+      description="Self Service Password ${APP_VERSION} on hardened PHP-FPM 8.5 (no shell, no package manager). Code read-only." \
+      io.k8s.display-name="Self Service Password ${APP_VERSION} (PHP-FPM)" \
+      io.openshift.expose-services="9000:fastcgi" \
+      io.openshift.tags="password,ldap,active-directory,php"
+
+ENV SSP_LANG=en LDAP_TYPE=openldap LDAP_LOGIN_ATTRIBUTE=uid PWD_MIN_LENGTH=12
+ENTRYPOINT ["/usr/local/bin/self-service-password-entrypoint"]
+CMD ["/usr/sbin/php-fpm", "--nodaemonize", "--fpm-config", "/etc/php-fpm.conf"]

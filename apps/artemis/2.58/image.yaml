@@ -1,0 +1,8 @@
+name: artemis
+version: "2.58.0"
+revision: 1
+base: registry.access.redhat.com/hi/openjdk:21-runtime   # builder: openjdk:21-runtime-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://artemis.apache.org
+license: Apache-2.0
+sha512: a9ea6097a0cae4f7d73cb5889d436dce16e3fa506076b7f6dd64b4067ecdd09b203345a083df21fa6533c8d8076f7f697e1d75d3e4368b250ba9cd3e2ca89fd4

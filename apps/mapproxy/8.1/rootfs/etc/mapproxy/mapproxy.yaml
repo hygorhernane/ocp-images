@@ -1,0 +1,18 @@
+# Example: a test grid drawn by MapProxy itself. Mount your own file over it.
+services:
+  demo:
+  tms: {use_grid_names: true}
+  wmts:
+  wms:
+    srs: ["EPSG:4326", "EPSG:3857", "EPSG:4674", "EPSG:31983"]
+    md: {title: MapProxy}
+layers:
+  - {name: test, title: Test grid, sources: [test_cache]}
+caches:
+  test_cache: {grids: [webmercator], sources: [test_source], format: image/png}
+sources:
+  test_source: {type: debug}
+grids:
+  webmercator: {base: GLOBAL_WEBMERCATOR}
+globals:
+  cache: {base_dir: /var/mapproxy/cache, lock_dir: /tmp/mapproxy/locks, tile_lock_dir: /tmp/mapproxy/tile-locks}

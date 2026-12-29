@@ -1,0 +1,8 @@
+name: shlink-fpm
+version: "5.2.1"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://shlink.io
+license: MIT
+sha256: 8b31112e567765f77a41fe00c31ba8d462eb8a0714c3c607500f6bd29195fbbf   # release

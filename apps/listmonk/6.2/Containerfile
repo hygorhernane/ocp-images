@@ -1,0 +1,47 @@
+# listmonk 6.2.0: newsletters and mailing lists.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /listmonk/uploads.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=6.2.0
+ARG SHA256_AMD64=ce78c89d8aac0df3ffe0e110b008e7bb5dae13e6ad0c57b43aa7094971e8698e
+ARG SHA256_ARM64=7e8f77dcdd2caf83b4b7774ecc44de7cea6852596084a4a2b5aab15464a45549
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/listmonk; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/knadh/listmonk/releases/download/v${APP_VERSION}/listmonk_${APP_VERSION}_linux_amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/knadh/listmonk/releases/download/v${APP_VERSION}/listmonk_${APP_VERSION}_linux_arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/listmonk" /rootfs/usr/local/bin/listmonk; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/listmonk/ \;; \
+    mkdir -p /rootfs/listmonk/uploads; chmod 0775 /rootfs/listmonk/uploads
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=6.2.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="listmonk" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="listmonk ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="listmonk" version="${APP_VERSION}" release="${REVISION}" \
+      summary="listmonk ${APP_VERSION}, newsletters and mailing lists" \
+      description="The listmonk release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="listmonk ${APP_VERSION}" \
+      io.openshift.tags="listmonk,newsletter,mail" \
+      io.openshift.expose-services="9000:http"
+ENV LISTMONK_app__address=0.0.0.0:9000 HOME=/tmp TZ=UTC
+WORKDIR /listmonk
+VOLUME /listmonk/uploads
+EXPOSE 9000
+USER 65532
+ENTRYPOINT ["/usr/local/bin/listmonk"]
+CMD ["--config", ""]

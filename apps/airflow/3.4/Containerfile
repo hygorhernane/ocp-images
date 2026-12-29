@@ -1,0 +1,61 @@
+# airflow: Apache Airflow 3.4 on Red Hat's hardened Python 3.13 (Red Hat Hardened Images). Installed from PyPI with
+# Airflow's official constraints file for this version and Python (every dependency pinned), with the providers
+# most deployments need: Celery, Kubernetes, PostgreSQL, Redis, StatsD, OpenTelemetry, Git (DAG bundles), SMTP.
+# Keeps bash, coreutils and git (BashOperator and git DAG bundles need them); no package manager; runs as any UID.
+ARG PY_RELEASE=3.13
+ARG BASE_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG PY_RELEASE
+ARG APP_VERSION=3.4.1
+ARG EXTRAS=celery,cncf.kubernetes,postgres,redis,statsd,otel,git,smtp,http
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 gcc "python${PY_RELEASE}-devel-$(rpm -q --qf %{version} python${PY_RELEASE})" libpq-devel && dnf clean all
+RUN set -eux; python${PY_RELEASE} -m venv /opt/airflow-venv; \
+    /opt/airflow-venv/bin/pip install --no-cache-dir --upgrade pip; \
+    curl -fsSL -o /tmp/constraints.txt "https://raw.githubusercontent.com/apache/airflow/constraints-${APP_VERSION}/constraints-${PY_RELEASE}.txt"; \
+    /opt/airflow-venv/bin/pip install --no-cache-dir "apache-airflow[${EXTRAS}]==${APP_VERSION}" --constraint /tmp/constraints.txt; \
+    /opt/airflow-venv/bin/pip uninstall -y pip; \
+    find /opt/airflow-venv -name '__pycache__' -prune -exec rm -rf {} +; \
+    cp /tmp/constraints.txt /opt/airflow-venv/constraints.txt
+
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      bash coreutils findutils grep sed gawk procps-ng git-core libpq; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf; \
+    cp -a /opt/airflow-venv /rootfs/opt/airflow-venv; \
+    mkdir -p /rootfs/opt/airflow/dags /rootfs/opt/airflow/logs /rootfs/opt/airflow/plugins; \
+    echo '# Settings come from AIRFLOW__SECTION__KEY environment variables; mount a file here to use one instead.' > /rootfs/opt/airflow/airflow.cfg; \
+    chgrp -R 0 /rootfs/opt/airflow; chmod -R g=u /rootfs/opt/airflow; \
+    chroot /rootfs /opt/airflow-venv/bin/airflow version | grep -qx "${APP_VERSION}"; \
+    ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=3.4.1
+ARG REVISION=2
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="airflow" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Apache Airflow ${APP_VERSION} on Red Hat's hardened Python 3.13" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="airflow" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Apache Airflow ${APP_VERSION} workflow orchestration" \
+      description="Apache Airflow ${APP_VERSION} with Celery, Kubernetes, PostgreSQL, Redis, StatsD, OpenTelemetry, Git, SMTP and HTTP providers, on Red Hat Hardened Images Python 3.13. Runs as any UID." \
+      io.k8s.display-name="Apache Airflow ${APP_VERSION}" \
+      io.openshift.tags="airflow,apache,workflow,orchestration" \
+      io.openshift.expose-services="8080:http"
+ENV AIRFLOW_HOME=/opt/airflow PATH=/opt/airflow-venv/bin:/usr/local/bin:/usr/bin HOME=/opt/airflow \
+    AIRFLOW__CORE__LOAD_EXAMPLES=False AIRFLOW__CORE__DAGS_FOLDER=/opt/airflow/dags \
+    AIRFLOW__LOGGING__BASE_LOG_FOLDER=/opt/airflow/logs PYTHONUNBUFFERED=1 LANG=C.UTF-8 TZ=UTC
+WORKDIR /opt/airflow
+EXPOSE 8080
+USER 65532
+ENTRYPOINT ["/opt/airflow-venv/bin/airflow"]
+CMD ["version"]

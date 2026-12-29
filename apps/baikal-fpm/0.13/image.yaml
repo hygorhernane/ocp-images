@@ -1,0 +1,8 @@
+name: baikal-fpm
+version: "0.13.1"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://sabre.io/baikal/
+license: GPL-3.0-only
+sha256: c24875733394dcf4f2f95bb18dac0e9eacc4392082e1960f08122c18304ccd56   # release

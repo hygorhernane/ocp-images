@@ -1,0 +1,66 @@
+# qdrant: Qdrant vector database (official release binary, checksum pinned per architecture) with its web UI,
+# on a root made only of Red Hat Hummingbird packages (glibc, libgcc, CA certificates, tzdata): no shell, no
+# package manager, runs as any UID, read-only root. Data in /qdrant/storage, snapshots in /qdrant/snapshots.
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=1.21.0
+ARG APP_COMMIT=59dc45d1027ff33546093a6448b28a53d719544b
+ARG TARGETARCH=amd64
+ARG SHA256_AMD64=77c84ab3fea38257456df2da6a3d5e0579d4d710310df3fbd2137ff671ec7438
+ARG SHA256_ARM64=dbd156b5242d99c132e29bf51d23fa54e2aa6dc6cb8efdb3d203703a201a1556
+ARG WEBUI_VERSION=v0.2.22
+ARG WEBUI_SHA256=03065a1117372609a0c12784c863138267721a74979eb69271627b7053b969eb
+ARG CONFIG_SHA256=1a19ab3f013ff16ef11fa9cdb050fa1f77eafaf9cb74ab6b11da205b08696299
+ARG PRODUCTION_SHA256=eb165b46b9827f75128229097f3c144070a3eeac6fe0f796ddf426917af56ebd
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip && dnf clean all
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      filesystem glibc glibc-minimal-langpack libgcc ca-certificates tzdata; \
+    dnf -y --installroot=/rootfs clean all; \
+    for p in bash coreutils coreutils-single grep sed findutils; do \
+      ! rpm --root /rootfs -q "$p" >/dev/null 2>&1 || rpm --root /rootfs -e --nodeps --noscripts "$p"; \
+    done; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+RUN set -eux; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) f=qdrant-x86_64-unknown-linux-gnu.tar.gz; sum=$SHA256_AMD64 ;; \
+      arm64) f=qdrant-aarch64-unknown-linux-musl.tar.gz; sum=$SHA256_ARM64 ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o q.tgz "https://github.com/qdrant/qdrant/releases/download/v${APP_VERSION}/$f"; \
+    echo "$sum  q.tgz" | sha256sum -c -; \
+    mkdir -p /rootfs/qdrant/config /rootfs/qdrant/static /rootfs/qdrant/storage /rootfs/qdrant/snapshots; \
+    tar -xzf q.tgz -C /rootfs/qdrant qdrant; \
+    curl -fsSL -o ui.zip "https://github.com/qdrant/qdrant-web-ui/releases/download/${WEBUI_VERSION}/dist-qdrant.zip"; \
+    echo "$WEBUI_SHA256  ui.zip" | sha256sum -c -; \
+    unzip -q ui.zip -d ui; cp -a ui/dist/. /rootfs/qdrant/static/; \
+    for c in "config ${CONFIG_SHA256}" "production ${PRODUCTION_SHA256}"; do set -- $c; \
+      curl -fsSL -o "/rootfs/qdrant/config/$1.yaml" "https://raw.githubusercontent.com/qdrant/qdrant/${APP_COMMIT}/config/$1.yaml"; \
+      echo "$2  /rootfs/qdrant/config/$1.yaml" | sha256sum -c -; done; \
+    chgrp -R 0 /rootfs/qdrant; chmod -R g=u /rootfs/qdrant; chmod 0755 /rootfs/qdrant/qdrant; \
+    chroot /rootfs /qdrant/qdrant --version; \
+    ! find /rootfs \( -path '*/bin/sh' -o -path '*/bin/bash' -o -path '*/bin/dnf*' -o -path '*/bin/microdnf' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=1.21.0
+ARG REVISION=2
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="qdrant" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Qdrant ${APP_VERSION} vector database on Red Hat Hummingbird packages" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="qdrant" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Qdrant ${APP_VERSION} vector database" \
+      description="Official Qdrant binary and web UI on a root of Red Hat Hummingbird packages. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Qdrant ${APP_VERSION}" \
+      io.openshift.tags="qdrant,vector-database,ai" \
+      io.openshift.expose-services="6333:http,6334:grpc"
+ENV RUN_MODE=production QDRANT_INIT_FILE_PATH=/tmp/.qdrant-initialized QDRANT__TELEMETRY_DISABLED=true QDRANT__SERVICE__GRPC_PORT=6334 TZ=UTC LANG=C.UTF-8
+WORKDIR /qdrant
+VOLUME /qdrant/storage /qdrant/snapshots
+EXPOSE 6333 6334
+USER 65532
+ENTRYPOINT ["/qdrant/qdrant"]

@@ -1,0 +1,38 @@
+# Reposilite 3.6.10: small server for Maven packages of your own Java programs.
+# The project's own release (SHA-256 pinned) on Red Hat's hardened OpenJDK 21. No shell, no package manager. Runs
+# as any UID with a read-only root; data in /data.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=3.6.10
+ARG APP_SHA256=9d20b31c8093a591ed600cfa25cdb150e177f4a2671a6e37dccf022068f7ebea
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://github.com/dzikoysk/reposilite/releases/download/${APP_VERSION}/reposilite-${APP_VERSION}-all.jar"; echo "$APP_SHA256  app.dl" | sha256sum -c -; \
+    mkdir -p /rootfs/opt/reposilite; install -m 0644 app.dl /rootfs/opt/reposilite/reposilite.jar; \
+    mkdir -p /rootfs/data; chgrp 0 /rootfs/data; chmod 0775 /rootfs/data
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=3.6.10
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="reposilite" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Reposilite ${APP_VERSION} on Red Hat's hardened OpenJDK 21, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="reposilite" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Reposilite ${APP_VERSION}, small server for Maven packages of your own Java programs" \
+      description="Reposilite on Red Hat's hardened OpenJDK 21. No package manager, runs as any UID." \
+      io.k8s.display-name="Reposilite ${APP_VERSION}" \
+      io.openshift.tags="reposilite,maven,java,packages" \
+      io.openshift.expose-services="8080:http"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC REPOSILITE_LOCAL_PORT=8080 REPOSILITE_DISABLEUPDATECHECK=true
+VOLUME /data
+EXPOSE 8080
+USER 65532
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=70", "-Djava.io.tmpdir=/tmp", "-jar", "/opt/reposilite/reposilite.jar", "--working-directory=/data", "--disable-interactive-console"]
+CMD ["--port=8080"]

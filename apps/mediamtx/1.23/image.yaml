@@ -1,0 +1,9 @@
+name: mediamtx
+version: "1.23.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://mediamtx.org
+license: MIT
+sha256_amd64: cd82c51ba450f2a495a54e3a2780c63cfe06fc2686ef453171b71759f1c30bbc   # the project's own checksum list
+sha256_arm64: 012019f4a4b63f3b6a0fded157ec849b0731e16a650e074ce0111f6769dbb8ef

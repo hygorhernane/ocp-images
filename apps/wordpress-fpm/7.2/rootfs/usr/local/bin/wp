@@ -1,0 +1,6 @@
+#!/usr/bin/php
+<?php
+// WP-CLI (`wp ...`). The image has no /usr/bin/env, which the WP-CLI file expects, so this runs it with PHP directly.
+pcntl_exec('/usr/bin/php', array_merge(['/usr/local/lib/wp-cli.phar'], array_slice($argv, 1)));
+fwrite(STDERR, "cannot run WP-CLI\n");
+exit(127);

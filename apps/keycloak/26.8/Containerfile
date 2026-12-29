@@ -1,0 +1,49 @@
+# Keycloak on Red Hat's OpenJDK 21 runtime (UBI 10): the official release (SHA-256 checked), pre-built for
+# PostgreSQL with health and metrics on the management port, so it starts with "start --optimized" and never
+# rebuilds itself at run time. Ports: 8080 (HTTP behind the Route), 9000 (health, metrics), 7800 (cluster).
+# Keycloak's data folder (temporary files, transaction logs, cluster truststore) is /tmp/keycloak-data; realm files
+# to import go in /tmp/keycloak-data/import. Any UID, read-only root. Settings are Keycloak's own KC_* variables.
+ARG BASE_IMAGE=registry.access.redhat.com/ubi10/openjdk-21-runtime:latest
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG APP_VERSION
+ARG APP_SHA256
+RUN microdnf -y install tar gzip && microdnf clean all
+RUN set -eux; test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; exit 1; }; \
+    curl -fsSLo /tmp/kc.tgz "https://github.com/keycloak/keycloak/releases/download/${APP_VERSION}/keycloak-${APP_VERSION}.tar.gz"; \
+    echo "${APP_SHA256}  /tmp/kc.tgz" | sha256sum -c -; \
+    mkdir -p /opt/keycloak; tar -xzf /tmp/kc.tgz -C /opt/keycloak --strip-components=1; rm /tmp/kc.tgz; \
+    rm -rf /opt/keycloak/bin/*.bat /opt/keycloak/data; ln -s /tmp/keycloak-data /opt/keycloak/data
+
+FROM ${BASE_IMAGE} AS build
+USER 0
+COPY --from=fetch /opt/keycloak /opt/keycloak
+RUN set -eux; mkdir -p /tmp/keycloak-data/tmp; \
+    /opt/keycloak/bin/kc.sh build --db=postgres --health-enabled=true --metrics-enabled=true; \
+    /opt/keycloak/bin/kc.sh show-config | grep -E "kc.db |kc.health-enabled"; \
+    chmod -R u=rwX,g=rX,o=rX /opt/keycloak
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=2
+USER 0
+COPY --from=build /opt/keycloak /opt/keycloak
+COPY rootfs/ /
+RUN chmod 0755 /usr/local/bin/keycloak-entrypoint
+LABEL org.opencontainers.image.title="keycloak" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Keycloak ${APP_VERSION} on OpenJDK 21 (UBI 10), built for PostgreSQL" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="keycloak" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Keycloak ${APP_VERSION}" \
+      description="Keycloak ${APP_VERSION}, identity and access management, on Red Hat OpenJDK 21 (UBI 10); pre-built for PostgreSQL with health and metrics. Any UID." \
+      io.k8s.display-name="Keycloak ${APP_VERSION}" \
+      io.openshift.expose-services="8080:http,9000:management" \
+      io.openshift.tags="keycloak,sso,oidc,saml,identity,java"
+USER 1001
+ENV KC_RUN_IN_CONTAINER=true LANG=en_US.UTF-8 HOME=/tmp
+EXPOSE 8080 9000 7800
+ENTRYPOINT ["/usr/local/bin/keycloak-entrypoint"]
+CMD ["start", "--optimized"]

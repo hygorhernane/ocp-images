@@ -1,0 +1,50 @@
+# Trino 484: SQL over data lakes and many databases.
+# The project's own release (SHA-256 pinned) on Red Hat's hardened OpenJDK 25. Adds only the small tools its start
+# scripts need. No package manager. Runs as any UID with a read-only root; data in /data/trino.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:25-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:25-runtime-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=484
+ARG APP_SHA256=4b2d05f2e52fcc156b2f137cabc886353e5dde782d12bf71e290ffc13463b81a
+ARG CLI_SHA256=9a4dc15cf68af58e05165cbf0b5de20fbeb8af0f5280cb43568ac9001aef9b4e
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      bash coreutils findutils grep sed gawk hostname procps-ng libstdc++; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf* /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://github.com/trinodb/trino/releases/download/${APP_VERSION}/trino-server-${APP_VERSION}.tar.gz"; echo "$APP_SHA256  app.dl" | sha256sum -c -; \
+    mkdir app; tar -xzf app.dl -C app --strip-components=1; rm -rf app/bin/darwin-* app/bin/linux-ppc64le; mv app /rootfs/opt/trino; chmod -R a+rX,go-w /rootfs/opt/trino; \
+    curl -fsSL -o cli "https://github.com/trinodb/trino/releases/download/${APP_VERSION}/trino-cli-${APP_VERSION}"; echo "$CLI_SHA256  cli" | sha256sum -c -; install -m 0755 cli /rootfs/usr/local/bin/trino; \
+    mkdir -p /rootfs/data/trino; chgrp 0 /rootfs/data/trino; chmod 0775 /rootfs/data/trino
+COPY rootfs/ /rootfs/
+RUN chmod 0755 /rootfs/usr/local/bin/trino-entrypoint
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=484
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="trino" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Trino ${APP_VERSION} on Red Hat's hardened OpenJDK 25, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="trino" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Trino ${APP_VERSION}, SQL over data lakes and many databases" \
+      description="Trino on Red Hat's hardened OpenJDK 25. No package manager, runs as any UID." \
+      io.k8s.display-name="Trino ${APP_VERSION}" \
+      io.openshift.tags="trino,sql,lakehouse" \
+      io.openshift.expose-services="8080:http"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC JAVA_HOME=/usr/lib/jvm/java-25-openjdk PATH=/opt/trino/bin:/usr/local/bin:/usr/bin CATALOG_MANAGEMENT=static
+VOLUME /data/trino
+EXPOSE 8080
+USER 65532
+ENTRYPOINT ["/usr/local/bin/trino-entrypoint"]

@@ -1,0 +1,9 @@
+name: miniflux
+version: "2.3.7"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://miniflux.app
+license: Apache-2.0
+sha256_amd64: 3b42bb6e3137c0990b0c057d2f06843a2d0ddea24ba1d19dd722d3f226819e58   # GitHub release asset digest
+sha256_arm64: 480da1196cb609e29faf31d5a3b137fb29cdef378cf106bbff32bc6391683e40

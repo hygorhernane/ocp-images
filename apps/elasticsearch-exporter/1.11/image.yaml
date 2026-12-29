@@ -1,0 +1,9 @@
+name: elasticsearch-exporter
+version: "1.11.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/prometheus-community/elasticsearch_exporter
+license: Apache-2.0
+sha256_amd64: 2bebc50d6980578ad37a376000bc039485ceea129ae229f78baed3379db4f61c   # the project's own checksum list
+sha256_arm64: 7020d10e29896d329cecc7bfe2e90dcc376d68fc0c75ac27014af3747870ce1f

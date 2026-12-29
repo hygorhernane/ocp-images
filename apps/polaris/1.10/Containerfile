@@ -1,0 +1,36 @@
+# Apache Polaris 1.10.0: Iceberg REST catalog for Spark, Flink, Trino.
+# The project's own release (SHA-512 pinned) on Red Hat's hardened OpenJDK 21. No shell, no package manager. Runs
+# as any UID with a read-only root.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=1.10.0
+ARG APP_SHA512=0b8e3fe4fe62475f2cea721fe79c4d3bc000306d1fbf194d2d1b7fbc754a6f27fe4ed980c9f64affa121deb0d9cac78253a852d215c771aa4263a32b7b4aeab8
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://archive.apache.org/dist/polaris/${APP_VERSION}/polaris-bin-${APP_VERSION}.tgz"; echo "$APP_SHA512  app.dl" | sha512sum -c -; \
+    mkdir app; tar -xzf app.dl -C app --strip-components=1; mv app /rootfs/opt/polaris; rm -rf /rootfs/opt/polaris/bin; chmod -R a+rX,go-w /rootfs/opt/polaris
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=1.10.0
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="polaris" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Apache Polaris ${APP_VERSION} on Red Hat's hardened OpenJDK 21, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="polaris" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Apache Polaris ${APP_VERSION}, Iceberg REST catalog for Spark, Flink, Trino" \
+      description="Apache Polaris on Red Hat's hardened OpenJDK 21. No package manager, runs as any UID." \
+      io.k8s.display-name="Apache Polaris ${APP_VERSION}" \
+      io.openshift.tags="polaris,iceberg,lakehouse" \
+      io.openshift.expose-services="8181:http,8182:management"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC
+WORKDIR /opt/polaris/server
+EXPOSE 8181 8182
+USER 65532
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/opt/polaris/server/quarkus-run.jar"]

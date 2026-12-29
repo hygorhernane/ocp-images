@@ -1,0 +1,9 @@
+name: mysqld-exporter
+version: "0.21.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/prometheus/mysqld_exporter
+license: Apache-2.0
+sha256_amd64: dc38d4173ab07d1e2ec8699a3957d29d31c0b9619822cc3a451771c468f704c7   # the project's own checksum list
+sha256_arm64: 15e9dc9749a4cec2ddcb8195f1c4ff04ba4edc9ad6269efc4ee174aa1c7d5c07

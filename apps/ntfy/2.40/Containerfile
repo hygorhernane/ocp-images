@@ -1,0 +1,46 @@
+# ntfy 2.40.0: push notifications to phones and desktops over HTTP.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /var/lib/ntfy.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=2.40.0
+ARG SHA256_AMD64=bd35242484a6603988a1cde2a456275b7d28dabdf1ae2d87ef95e9bdc9555879
+ARG SHA256_ARM64=0285621249b7e2539a7d0df96c34c73cc324dd7bbba2bb188883077832e37df8
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/ntfy; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/binwiederhier/ntfy/releases/download/v${APP_VERSION}/ntfy_${APP_VERSION}_linux_amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/binwiederhier/ntfy/releases/download/v${APP_VERSION}/ntfy_${APP_VERSION}_linux_arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/ntfy_${APP_VERSION}_linux_${TARGETARCH}/ntfy" /rootfs/usr/local/bin/ntfy; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/ntfy/ \;; \
+    mkdir -p /rootfs/var/lib/ntfy; chmod 0775 /rootfs/var/lib/ntfy
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=2.40.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="ntfy" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="ntfy ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0 OR GPL-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="ntfy" version="${APP_VERSION}" release="${REVISION}" \
+      summary="ntfy ${APP_VERSION}, push notifications to phones and desktops over HTTP" \
+      description="The ntfy release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="ntfy ${APP_VERSION}" \
+      io.openshift.tags="ntfy,notifications" \
+      io.openshift.expose-services="8080:http"
+ENV NTFY_LISTEN_HTTP=:8080 NTFY_CACHE_FILE=/var/lib/ntfy/cache.db NTFY_ATTACHMENT_CACHE_DIR=/var/lib/ntfy/attachments NTFY_BASE_URL=http://localhost:8080 NTFY_BEHIND_PROXY=true HOME=/tmp TZ=UTC
+VOLUME /var/lib/ntfy
+EXPOSE 8080
+USER 65532
+ENTRYPOINT ["/usr/local/bin/ntfy"]
+CMD ["serve"]

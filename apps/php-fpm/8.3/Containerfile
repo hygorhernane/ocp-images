@@ -1,0 +1,63 @@
+# php-fpm: the FastCGI process manager on top of our php image (apps/php/8.3), for apps served behind nginx.
+# Built after php and only adds what FPM needs: the php-fpm package of the same package set as php (hack/build-rpms.sh,
+# passed in as the "rpms" build context) and the same container settings Red Hat uses in its own PHP-FPM image, plus
+# ours. The php image's layers stay shared.
+ARG PHP_RELEASE=8.3.38
+ARG BASE_IMAGE=quay.io/hygorhernane/php:${PHP_RELEASE}
+ARG BUILDER_IMAGE=quay.io/hummingbird-ci/hummingbird-builder:latest
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG PHP_RELEASE
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 rsync findutils && dnf clean all
+COPY --from=rpms *.rpm /rpms/
+COPY --from=runtime / /pristine/
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install /rpms/php-fpm-${PHP_RELEASE}-*.rpm; \
+    dnf -y --installroot=/rootfs clean all; \
+    for p in bash coreutils coreutils-single coreutils-common grep findutils gnulib-l10n; do \
+      ! rpm --root /rootfs -q "$p" >/dev/null 2>&1 || rpm --root /rootfs -e --nodeps --noscripts "$p"; \
+    done; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+# Red Hat's PHP-FPM settings (gitlab.com/redhat/hummingbird/containers, images/php/Containerfile.j2): no systemd,
+# pid in /tmp, listen on 9000, logs to stderr, environment passed to workers. Ours come last (zzz-container.conf).
+RUN set -eux; \
+    printf '[global]\ndaemonize = no\nsystemd_interval = 0\npid = /tmp/php-fpm.pid\n\n[www]\nlisten = [::]:9000\nuser = 65532\ngroup = 65532\n' > /rootfs/etc/php-fpm.d/zz-hummingbird.conf; \
+    printf '[global]\nerror_log = /proc/self/fd/2\nlog_limit = 8192\n\n[www]\naccess.log = /proc/self/fd/2\nclear_env = no\ncatch_workers_output = yes\ndecorate_workers_output = no\n' > /rootfs/etc/php-fpm.d/hummingbird.conf; \
+    printf 'fastcgi.logging = Off\n' > /rootfs/etc/php.d/zz-hummingbird-fpm.ini; \
+    sed -i -e '/^php_value\[soap.wsdl_cache_dir\]/d' -e 's/^\(listen.allowed_clients = 127.0.0.1\)/;\1/' \
+           -e '/^php_value\[session/d' -e '/^php_admin_value\[error_log\]/d' -e '/^slowlog/d' /rootfs/etc/php-fpm.d/www.conf; \
+    sed -i -e 's#^error_log = .*#error_log = /proc/self/fd/2#' -e 's#^pid = .*#pid = /tmp/php-fpm.pid#' /rootfs/etc/php-fpm.conf; \
+    chown -R 65532:65532 /rootfs/var/lib/php
+COPY rootfs/ /rootfs/
+RUN set -eux; mkdir /delta; \
+    rsync -a -c --compare-dest=/pristine/ /rootfs/ /delta/; \
+    find /delta -depth -type d -empty -delete; \
+    ! find /delta \( -path '*/bin/sh' -o -path '*/bin/bash' -o -path '*/bin/dnf*' -o -path '*/bin/microdnf' \) | grep -q .
+
+FROM runtime
+ARG PHP_RELEASE
+ARG REVISION=2
+COPY --from=builder /delta/ /
+RUN ["/usr/sbin/php-fpm", "-t"]
+
+LABEL org.opencontainers.image.title="php-fpm" \
+      org.opencontainers.image.version="${PHP_RELEASE}" \
+      org.opencontainers.image.description="Hardened PHP-FPM ${PHP_RELEASE} on our php image" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="PHP-3.01" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="php-fpm" version="${PHP_RELEASE}" release="${REVISION}" \
+      summary="Hardened PHP-FPM ${PHP_RELEASE} for PHP apps" \
+      description="Our php ${PHP_RELEASE} image (on Red Hat's Hummingbird packages, with intl, gd, zip, pgsql, ldap, soap, bcmath, gmp, redis, apcu) plus PHP-FPM from the same package set. No shell, no package manager." \
+      io.k8s.display-name="PHP-FPM ${PHP_RELEASE} (hardened)" \
+      io.openshift.expose-services="9000:fastcgi" \
+      io.openshift.tags="php,php-fpm,hardened"
+
+EXPOSE 9000
+STOPSIGNAL SIGQUIT
+ENTRYPOINT []
+CMD ["/usr/sbin/php-fpm", "--nodaemonize", "--fpm-config", "/etc/php-fpm.conf"]

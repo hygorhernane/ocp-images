@@ -1,0 +1,11 @@
+# Example only: mount your own (Secret, since it holds API keys). Keys below are placeholders for local tests.
+port: 7880
+bind_addresses: ["0.0.0.0"]
+rtc:
+  tcp_port: 7881
+  udp_port: 7882
+  use_external_ip: false
+keys:
+  devkey: change-this-secret-of-at-least-32-characters
+logging:
+  level: info

@@ -1,0 +1,37 @@
+# Jitsi Videobridge (routes the audio and video of each meeting) on Red Hat's OpenJDK 21 runtime (UBI 10), from
+# Jitsi's signed package. Media on UDP 10000 (must be reachable by browsers: a LoadBalancer or NodePort), bridge
+# websocket on 9090 (behind jitsi-web), health and stats on 8080. Config written to /tmp at start. Any UID.
+ARG BASE_IMAGE=registry.access.redhat.com/ubi10/openjdk-21-runtime:latest
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG DEB=jitsi-videobridge2_2.3-388-g12f06af94-1_all.deb
+ARG DEB_SHA256=216e05869d34243391ac6d958d046567c2f1bc9b89fb7fd2824a6f6c452fecca
+RUN microdnf -y install binutils tar zstd && microdnf clean all
+RUN set -eux; curl -fsSLo /tmp/pkg.deb "https://download.jitsi.org/stable/${DEB}"; \
+    echo "${DEB_SHA256}  /tmp/pkg.deb" | sha256sum -c -; mkdir /x; cd /x; ar x /tmp/pkg.deb; tar --zstd -xf data.tar.zst; \
+    rm -f /tmp/pkg.deb data.tar.zst control.tar.* debian-binary
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=2
+USER 0
+COPY --from=fetch /x/usr/share/jitsi-videobridge /usr/share/jitsi-videobridge
+COPY --from=fetch /x/etc/jitsi/videobridge/logging.properties /usr/share/jitsi-videobridge/logging.properties
+COPY rootfs/ /
+RUN chmod 0755 /usr/local/bin/jitsi-jvb-entrypoint && rm -f /usr/share/jitsi-videobridge/jvb.sh /usr/share/jitsi-videobridge/collect-dump-logs.sh
+LABEL org.opencontainers.image.title="jitsi-jvb" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Jitsi Videobridge, the Jitsi Meet media router" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="jitsi-jvb" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Jitsi Videobridge, the Jitsi Meet media router" \
+      description="Jitsi Videobridge, the Jitsi Meet media router. Part of Jitsi Meet stable-${APP_VERSION}, from Jitsi's signed package repository. Any UID." \
+      io.k8s.display-name="jitsi-jvb ${APP_VERSION}" \
+      io.openshift.expose-services="8080:http,9090:websocket" \
+      io.openshift.tags="jitsi,video-conferencing,jvb,webrtc,java"
+ENV HOME=/tmp
+USER 1001
+EXPOSE 8080 9090 10000/udp
+ENTRYPOINT ["/usr/local/bin/jitsi-jvb-entrypoint"]

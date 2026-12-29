@@ -1,0 +1,45 @@
+#!/usr/bin/php
+<?php
+// Kubernetes adds <SERVICE>_PORT=tcp://<ip>:<port> for every Service in the namespace ("service links"). A Service
+// named like one of the settings (drupal-db -> DRUPAL_DB_PORT, redis -> REDIS_PORT, db -> DB_PORT) would override it,
+// so drop exactly those variables: a tcp:// value whose <NAME>_PORT_<port>_TCP partner Kubernetes sets with it.
+function oc_clean_env(): array {
+    $env = getenv();
+    foreach ($env as $k => $v) {
+        if (str_ends_with($k, '_PORT') && preg_match('#^(tcp|udp|sctp)://[0-9A-Fa-f.:\[\]]+:([0-9]+)$#', $v, $m)
+            && isset($env[$k . '_' . $m[2] . '_' . strtoupper($m[1])])) {
+            unset($env[$k]);
+        }
+    }
+    return $env;
+}
+umask(0002);   // new files and folders group-writable: OpenShift runs us as a random UID in group 0
+// Prepares /var/nextcloud (any UID, group 0) and refreshes the container settings, then runs the command.
+$d = "/var/nextcloud";
+foreach (["config", "data", "apps"] as $sub) {
+    if (!is_dir("$d/$sub")) { mkdir("$d/$sub", 0775, true); }
+}
+@chmod("$d/data", 0770);
+// Other pods may be reading this file right now: write it only when it differs, and put it in place in one step.
+$from = "/usr/share/nextcloud/config/container.config.php";
+$to = "$d/config/container.config.php";
+if (@file_get_contents($to) !== file_get_contents($from)) {
+    $tmp = "$d/config/.container." . bin2hex(random_bytes(6));
+    if (!copy($from, $tmp) || !rename($tmp, $to)) { fwrite(STDERR, "cannot write $to\n"); exit(1); }
+}
+if (!file_exists("$d/data/.ncdata")) { file_put_contents("$d/data/.ncdata", "# Nextcloud data directory\n"); }
+
+// Replace this process with the command (no shell in the image).
+function run(array $cmd): never {
+    $bin = $cmd[0] ?? "";
+    if ($bin !== "" && $bin[0] !== "/") {
+        foreach (explode(":", getenv("PATH") ?: "/usr/local/bin:/usr/bin:/usr/sbin") as $dir) {
+            if (is_executable("$dir/$bin")) { $bin = "$dir/$bin"; break; }
+        }
+    }
+    pcntl_exec($bin, array_slice($cmd, 1), oc_clean_env());
+    fwrite(STDERR, "cannot run: " . ($cmd[0] ?? "(none)") . "\n");
+    exit(127);
+}
+
+run(array_slice($argv, 1));

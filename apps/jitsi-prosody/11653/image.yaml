@@ -1,0 +1,9 @@
+name: jitsi-prosody
+version: "11653"          # Jitsi Meet stable release (stable/jitsi-meet_11653)
+revision: 2
+base: registry.access.redhat.com/ubi10/ubi-minimal:latest
+platforms: [linux/amd64, linux/arm64]
+upstream: https://jitsi.org/meet
+license: Apache-2.0
+package: jitsi-meet-prosody_1.0.9754-1_all.deb        # from https://download.jitsi.org/stable, InRelease signed by Jitsi key FFD65A0DA2BEBDEB73D44C8BB4D2D216F1FD7806
+sha256: 747d1f02deec3a600d183840487b5a729ac8fdf08bf3e1accd20040a5d4123ed

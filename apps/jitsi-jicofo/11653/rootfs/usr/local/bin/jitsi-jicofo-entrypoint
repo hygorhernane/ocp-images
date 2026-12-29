@@ -1,0 +1,43 @@
+#!/bin/bash
+# Writes /tmp/jicofo/jicofo.conf from variables, then runs Jicofo.
+#   JITSI_XMPP_DOMAIN      XMPP domain (default meet.jitsi)
+#   JITSI_PROSODY_HOST     Prosody host (default jitsi-prosody), port 5222
+#   JICOFO_AUTH_PASSWORD   password of focus@auth.<domain> (or JICOFO_AUTH_PASSWORD_FILE), required
+#   JICOFO_MAX_MEMORY      Java heap (default 768m)
+# To use your own config, mount it at /etc/jitsi/jicofo/jicofo.conf.
+set -euo pipefail
+f=JICOFO_AUTH_PASSWORD_FILE; [ -n "${!f:-}" ] && export JICOFO_AUTH_PASSWORD="$(cat "${!f}")"
+: "${JICOFO_AUTH_PASSWORD:?JICOFO_AUTH_PASSWORD is required}"
+D="${JITSI_XMPP_DOMAIN:-meet.jitsi}"; C=/tmp/jicofo; mkdir -p "$C"
+if [ -f /etc/jitsi/jicofo/jicofo.conf ]; then cp /etc/jitsi/jicofo/jicofo.conf "$C/jicofo.conf"; else
+cat > "$C/jicofo.conf" <<CFG
+jicofo {
+  rest { host = "0.0.0.0", port = 8888 }
+  health { enabled = true }
+  xmpp {
+    client {
+      enabled = true
+      hostname = "${JITSI_PROSODY_HOST:-jitsi-prosody}"
+      port = 5222
+      domain = "auth.$D"
+      xmpp-domain = "$D"
+      username = "focus"
+      password = "$JICOFO_AUTH_PASSWORD"
+      conference-muc-jid = "conference.$D"
+      client-proxy = "focus.$D"
+      disable-certificate-verification = true
+    }
+  }
+  bridge {
+    brewery-jid = "jvbbrewery@internal.auth.$D"
+  }
+}
+CFG
+chmod 0600 "$C/jicofo.conf"
+fi
+cd /usr/share/jicofo
+exec java -Xmx"${JICOFO_MAX_MEMORY:-768m}" -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/tmp -Djdk.tls.ephemeralDHKeySize=2048 \
+  -Djava.util.logging.config.file=/usr/share/jicofo/logging.properties -Dconfig.file="$C/jicofo.conf" \
+  -Dnet.java.sip.communicator.SC_HOME_DIR_LOCATION=/tmp -Dnet.java.sip.communicator.SC_HOME_DIR_NAME=jicofo \
+  -Dnet.java.sip.communicator.SC_LOG_DIR_LOCATION=/tmp ${JAVA_OPTS_APPEND:-} \
+  -cp "/usr/share/jicofo/jicofo.jar:/usr/share/jicofo/lib/*" org.jitsi.jicofo.Main "$@"

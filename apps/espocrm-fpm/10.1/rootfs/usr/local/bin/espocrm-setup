@@ -1,0 +1,39 @@
+#!/usr/bin/php
+<?php
+// Create EspoCRM's database, or update it to the version of this image, with EspoCRM's own commands.
+umask(0002);
+function env(string $k, ?string $default = null): string {
+    $v = getenv($k);
+    if ($v !== false && $v !== '') { return $v; }
+    if ($default === null) { fwrite(STDERR, "$k is required\n"); exit(2); }
+    return $default;
+}
+// Run one of the app's own commands (no shell in the image) and return what it printed.
+function run(array $cmd, string $cwd, bool $check = true): string {
+    $p = proc_open($cmd, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => STDERR], $pipes, $cwd);
+    $out = stream_get_contents($pipes[1]); $rc = proc_close($p);
+    if ($check && $rc !== 0) { fwrite(STDERR, substr(trim(strip_tags($out)), -3000) . "\nfailed: " . basename($cmd[1] ?? $cmd[0]) . " (exit $rc)\n"); exit(1); }
+    return $out;
+}
+
+$app = '/var/www/html'; $php = '/usr/bin/php';
+$installed = is_file("$app/data/config.php") && (((include "$app/data/config.php")['isInstalled'] ?? false) === true);
+if (!$installed && is_file("$app/data/config-internal.php")) { $installed = ((include "$app/data/config-internal.php")['isInstalled'] ?? false) === true; }
+if ($installed) {
+    echo "updating the database\n"; echo run([$php, 'command.php', 'migrate'], $app); run([$php, 'command.php', 'rebuild'], $app); echo "done\n"; exit(0);
+}
+$platform = env('ESPOCRM_DATABASE_PLATFORM', 'Mysql'); $port = env('ESPOCRM_DATABASE_PORT', $platform === 'Postgresql' ? '5432' : '3306');
+if (!ctype_digit($port)) { $port = $platform === 'Postgresql' ? '5432' : '3306'; }   // the address Kubernetes sets for a Service
+$step = function (string $action, array $data = []) use ($app, $php) {
+    $cmd = [$php, 'install/cli.php', '-a', $action]; if ($data) { $cmd[] = '-d'; $cmd[] = http_build_query($data); }
+    $out = run($cmd, $app); $r = json_decode($out, true);
+    if (is_array($r) && ($r['success'] ?? true) === false) { fwrite(STDERR, "$action: " . strip_tags($r['errorMsg'] ?? $out) . "\n"); exit(1); }
+};
+$host = env('ESPOCRM_DATABASE_HOST');
+for ($i = 0; !($s = @fsockopen($host, (int) $port, $e, $m, 3)); $i++) { if ($i >= 60) { fwrite(STDERR, "no answer from $host:$port\n"); exit(1); } sleep(2); }
+fclose($s); echo "creating the database\n";
+$step('step1', ['user-lang' => env('ESPOCRM_LANGUAGE', 'en_US')]);
+$step('setupConfirmation', ['db-platform' => $platform, 'host-name' => "$host:$port", 'db-name' => env('ESPOCRM_DATABASE_NAME'), 'db-user-name' => env('ESPOCRM_DATABASE_USER'), 'db-user-password' => env('ESPOCRM_DATABASE_PASSWORD')]);
+$step('checkPermission'); $step('saveSettings', ['site-url' => env('ESPOCRM_SITE_URL')]); $step('buildDatabase');
+$step('createUser', ['user-name' => env('ESPOCRM_ADMIN_USERNAME'), 'user-pass' => env('ESPOCRM_ADMIN_PASSWORD')]); $step('finish');
+echo "done\n";

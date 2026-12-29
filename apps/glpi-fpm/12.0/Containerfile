@@ -1,0 +1,48 @@
+# GLPI (IT service management and inventory) on our hardened php-fpm 8.5 (Red Hat Hardened Images: no shell, no package manager). Serves FastCGI on port 9000;
+# a web server (nginx) sits in front. Code is read-only; config, files, logs and marketplace plugins live in
+# /var/glpi (a volume in Kubernetes). Folders are set with GLPI's own environment variables.
+ARG BASE_IMAGE=quay.io/hygorhernane/php-fpm:8.5.14
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG APP_VERSION
+ARG APP_SHA256
+RUN microdnf -y install tar gzip && microdnf clean all
+WORKDIR /src
+RUN set -eux; \
+    test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; exit 1; }; \
+    curl -fsSL -o glpi.tgz "https://github.com/glpi-project/glpi/releases/download/${APP_VERSION}/glpi-${APP_VERSION}.tgz"; \
+    echo "${APP_SHA256}  glpi.tgz" | sha256sum -c -; \
+    tar -xzf glpi.tgz; rm glpi.tgz; \
+    chmod -R u=rwX,g=rX,o=rX glpi
+RUN install -d -m 2775 /out/var/glpi
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=3
+COPY --from=fetch --chown=0:0 /src/glpi/ /var/www/html/
+COPY rootfs/ /
+# The base has no shell: the data folder is made in the fetch stage and copied in (group 0, group-writable).
+COPY --from=fetch --chown=65532:0 /out/var/ /var/
+USER 65532
+
+ENV GLPI_CONFIG_DIR=/var/glpi/config \
+    GLPI_VAR_DIR=/var/glpi/files \
+    GLPI_LOG_DIR=/var/glpi/logs \
+    GLPI_MARKETPLACE_DIR=/var/glpi/marketplace
+
+LABEL org.opencontainers.image.title="glpi-fpm" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="GLPI ${APP_VERSION} (PHP-FPM) for OpenShift and Kubernetes" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="glpi-fpm" version="${APP_VERSION}" release="${REVISION}" \
+      summary="GLPI ${APP_VERSION}" \
+      description="GLPI ${APP_VERSION} IT service management and inventory, on hardened PHP-FPM 8.5 (no shell, no package manager). Data in /var/glpi." \
+      io.k8s.display-name="GLPI ${APP_VERSION} (PHP-FPM)" \
+      io.openshift.expose-services="9000:fastcgi" \
+      io.openshift.tags="glpi,itsm,helpdesk,inventory,php"
+
+VOLUME /var/glpi
+ENTRYPOINT ["/usr/local/bin/glpi-entrypoint"]
+CMD ["/usr/sbin/php-fpm", "--nodaemonize", "--fpm-config", "/etc/php-fpm.conf"]

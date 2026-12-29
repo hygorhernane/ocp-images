@@ -1,0 +1,37 @@
+# node-red: Node-RED (flows that connect devices, APIs and services) on Red Hat's hardened Node.js 24. The npm package (integrity
+# pinned). npm stays in the image: Node-RED installs palettes with it. Runs as any UID with a read-only root; data in /data.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/nodejs:24
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/nodejs:24-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=5.0.12
+ARG APP_INTEGRITY=sha512-bz352KK5nJ3NcQ1XmWdk54vzpz8LfsNXSXEn2gRzkZ92wXAUBXZk7rF3I+Yuvo7JP8nL0fl2jx9M7B3fFhQLSA==
+USER 0
+RUN set -eux; mkdir -p /rootfs/opt/node-red /rootfs/data; cd /rootfs/opt/node-red; \
+    test "$(npm view node-red@${APP_VERSION} dist.integrity)" = "$APP_INTEGRITY"; echo '{"private":true}' > package.json; \
+    npm install --omit=dev --no-audit --no-fund --save-exact "node-red@${APP_VERSION}"; grep -q "$APP_INTEGRITY" package-lock.json; \
+    chgrp 0 /rootfs/data; chmod 0775 /rootfs/data; chmod -R a+rX,go-w /rootfs/opt
+COPY rootfs/ /rootfs/
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=5.0.12
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="node-red" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Node-RED ${APP_VERSION} on Red Hat's hardened Node.js 24" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="node-red" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Node-RED ${APP_VERSION}, flows that connect devices, APIs and services" \
+      description="Node-RED on Red Hat's hardened Node.js 24. No package manager, runs as any UID." \
+      io.k8s.display-name="Node-RED ${APP_VERSION}" \
+      io.openshift.tags="node-red,iot,automation" \
+      io.openshift.expose-services="1880:http"
+ENV NODE_ENV=production HOME=/data NPM_CONFIG_CACHE=/tmp/.npm TZ=UTC
+WORKDIR /data
+VOLUME /data
+EXPOSE 1880
+USER 65532
+ENTRYPOINT ["node", "/opt/node-red/node_modules/node-red/red.js", "--userDir", "/data", "--settings", "/etc/node-red/settings.js"]

@@ -1,0 +1,46 @@
+# Gotify 3.2.0: push notification server with apps and a web page.
+# The project's own release program (checksum pinned per architecture) on Red Hat's minimal hardened base
+# (hi/core-runtime: glibc, certificates and time zones). No shell, no package manager. Runs as any UID with a
+# read-only root; data in /app/data.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=3.2.0
+ARG SHA256_AMD64=fc2d43dd405df179df2b1d2dd1295a020777987193c3f4b368fc49db6452cda2
+ARG SHA256_ARM64=953b76241fc1a8994eedb03418de5cd840683b7316a891e42d71651419263ad0
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/gotify; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/gotify/server/releases/download/v${APP_VERSION}/gotify-linux-amd64.zip" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/gotify/server/releases/download/v${APP_VERSION}/gotify-linux-arm64.zip" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; unzip -q app.dl -d app; \
+    install -m 0755 "app/gotify-linux-${TARGETARCH}" /rootfs/usr/local/bin/gotify; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/gotify/ \;; \
+    mkdir -p /rootfs/app/data; chmod 0775 /rootfs/app/data
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=3.2.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="gotify" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Gotify ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="gotify" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Gotify ${APP_VERSION}, push notification server with apps and a web page" \
+      description="The Gotify release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Gotify ${APP_VERSION}" \
+      io.openshift.tags="gotify,notifications" \
+      io.openshift.expose-services="8080:http"
+ENV GOTIFY_SERVER_PORT=8080 GOTIFY_SERVER_LISTENADDR=0.0.0.0 HOME=/tmp TZ=UTC
+WORKDIR /app
+VOLUME /app/data
+EXPOSE 8080
+USER 65532
+ENTRYPOINT ["/usr/local/bin/gotify"]

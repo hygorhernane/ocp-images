@@ -1,0 +1,7 @@
+#!/bin/bash
+# Run Trino in the foreground with its configuration in /etc/trino. The node id is the pod's name unless NODE_ID is given.
+set -euo pipefail
+if [ $# -gt 0 ]; then exec "$@"; fi
+case "$(uname -m)" in x86_64) a=amd64 ;; aarch64) a=arm64 ;; esac
+opts=(); grep -qs '^node.id=' /etc/trino/node.properties || opts=(-Dnode.id="$(tr -c 'a-zA-Z0-9_-' _ <<<"${NODE_ID:-$(hostname)}" | tr -d '\n')")
+exec "/opt/trino/bin/linux-$a/launcher" run --etc-dir /etc/trino "${opts[@]}"

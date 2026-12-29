@@ -1,0 +1,23 @@
+# memcached from UBI 10 packages. Any UID, port 11211. Settings by arguments, e.g. -m 256 -c 2048.
+ARG BASE_IMAGE=registry.access.redhat.com/ubi10/ubi-minimal:latest
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=1.6
+ARG REVISION=2
+RUN microdnf -y install --nodocs --setopt=install_weak_deps=0 memcached \
+ && microdnf clean all && rm -rf /var/cache/* /var/log/dnf*
+LABEL org.opencontainers.image.title="memcached" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="memcached ${APP_VERSION} from UBI 10, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="BSD-3-Clause" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="memcached" version="${APP_VERSION}" release="${REVISION}" \
+      summary="memcached ${APP_VERSION}" \
+      description="memcached ${APP_VERSION} from UBI 10 packages. Runs as any UID on port 11211." \
+      io.k8s.display-name="memcached ${APP_VERSION}" \
+      io.openshift.expose-services="11211:memcached" \
+      io.openshift.tags="memcached,cache"
+USER 1001
+EXPOSE 11211
+ENTRYPOINT ["/usr/bin/memcached"]
+CMD ["-m", "128", "-c", "1024", "-p", "11211", "-U", "0"]

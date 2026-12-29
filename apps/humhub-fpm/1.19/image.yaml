@@ -1,0 +1,8 @@
+name: humhub-fpm
+version: "1.19.6"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.humhub.com
+license: AGPL-3.0-only
+sha256: 693b3e9c2ffbe0edc948ec2554733c4b77f90e7bb0dee3a8286b53763a68578f   # release

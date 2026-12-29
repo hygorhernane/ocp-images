@@ -1,0 +1,8 @@
+name: mapproxy
+version: "8.1.1"
+revision: 1
+base: registry.access.redhat.com/hi/python:3.13   # builder: python:3.13-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://mapproxy.org
+license: Apache-2.0
+sha256: 390abf0aac3dc7a8e9d9e0d25d8ee1a86972ceb9e4a50b0360b335a730321a44

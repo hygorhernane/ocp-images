@@ -1,0 +1,9 @@
+name: memos
+version: "26.11.3"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://usememos.com
+license: MIT
+sha256_amd64: 971f68a2ecd5ab97a42d058deec8b2e91a52eb43de7d3128b16b7b04fa5b5590   # the project's own checksum list
+sha256_arm64: 96a31f7a22a30b2a1164b3242467fdc1c2f21b0342599b5337b91729a04793e1

@@ -1,0 +1,8 @@
+name: mantisbt-fpm
+version: "2.29.0"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://mantisbt.org
+license: GPL-2.0-or-later
+sha256: bf878d36e241e46084e524a3364647471a8446780aff6d77447e4c5475ed2c9d   # SourceForge release

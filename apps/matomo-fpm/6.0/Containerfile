@@ -1,0 +1,54 @@
+# matomo-fpm: Matomo web analytics on our hardened php-fpm 8.5 (Red Hat Hardened Images: no shell, no package manager).
+# Serves FastCGI on port 9000; the generic nginx image is the web front (nginx-site.conf).
+# The code is read-only. Matomo's bootstrap.php hook sets its user path to /var/matomo (a volume), which holds
+# config/config.ini.php and tmp/; misc/user (uploaded logos) and tmp are links into the volume. The download is checked
+# against Matomo's release signature, then pinned by checksum.
+ARG BASE_IMAGE=quay.io/hygorhernane/php-fpm:8.5.14
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG APP_VERSION
+ARG APP_SHA256
+ARG SIGNING_KEY=F529A27008477483777FC23D63BB30D0E5D2C749
+RUN microdnf -y install tar gzip gnupg2 && microdnf clean all
+COPY keys/matomo-release.asc /tmp/matomo-release.asc
+WORKDIR /src
+RUN set -eux; \
+    test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; exit 1; }; \
+    curl -fsSL -o m.tgz "https://builds.matomo.org/matomo-${APP_VERSION}.tar.gz"; \
+    curl -fsSL -o m.tgz.asc "https://builds.matomo.org/matomo-${APP_VERSION}.tar.gz.asc"; \
+    export GNUPGHOME=$(mktemp -d); gpg --batch --import /tmp/matomo-release.asc; \
+    gpg --batch --status-fd 1 --verify m.tgz.asc m.tgz | grep -q "VALIDSIG ${SIGNING_KEY} "; \
+    echo "${APP_SHA256}  m.tgz" | sha256sum -c -; \
+    tar -xzf m.tgz; rm m.tgz m.tgz.asc; cd matomo; \
+    mkdir -p /out/usr/share/matomo; mv misc/user /out/usr/share/matomo/misc-user; ln -s /var/matomo/misc-user misc/user; \
+    rm -rf tmp; ln -s /var/matomo/tmp tmp; \
+    install -d -m 2775 /out/var/matomo /out/var/matomo/config /out/var/matomo/tmp; \
+    chmod -R u=rwX,g=rX,o=rX /src/matomo /out/usr/share/matomo
+COPY bootstrap.php /src/matomo/bootstrap.php
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=2
+COPY --from=fetch --chown=0:0 /src/matomo/ /var/www/html/
+COPY --from=fetch --chown=0:0 /out/usr/share/matomo/ /usr/share/matomo/
+COPY rootfs/ /
+# The base has no shell: the data folders are made in the fetch stage and copied in (group 0, group-writable).
+COPY --from=fetch --chown=65532:0 /out/var/ /var/
+USER 65532
+
+LABEL org.opencontainers.image.title="matomo-fpm" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Matomo ${APP_VERSION} (PHP-FPM) for OpenShift and Kubernetes" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="matomo-fpm" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Matomo ${APP_VERSION}" \
+      description="Matomo ${APP_VERSION} web analytics on hardened PHP-FPM 8.5 (no shell, no package manager). Code read-only; config and tmp in /var/matomo." \
+      io.k8s.display-name="Matomo ${APP_VERSION} (PHP-FPM)" \
+      io.openshift.expose-services="9000:fastcgi" \
+      io.openshift.tags="matomo,analytics,php"
+
+VOLUME /var/matomo
+ENTRYPOINT ["/usr/local/bin/matomo-entrypoint"]
+CMD ["/usr/sbin/php-fpm", "--nodaemonize", "--fpm-config", "/etc/php-fpm.conf"]

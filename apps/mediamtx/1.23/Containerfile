@@ -1,0 +1,47 @@
+# MediaMTX 1.23.0: live video server: takes one stream and serves it to browsers, players and cameras.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /recordings.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip xz unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=1.23.0
+ARG SHA256_AMD64=cd82c51ba450f2a495a54e3a2780c63cfe06fc2686ef453171b71759f1c30bbc
+ARG SHA256_ARM64=012019f4a4b63f3b6a0fded157ec849b0731e16a650e074ce0111f6769dbb8ef
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/mediamtx; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/bluenviron/mediamtx/releases/download/v${APP_VERSION}/mediamtx_v${APP_VERSION}_linux_amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/bluenviron/mediamtx/releases/download/v${APP_VERSION}/mediamtx_v${APP_VERSION}_linux_arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/mediamtx" /rootfs/usr/local/bin/mediamtx; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/mediamtx/ \;; \
+    mkdir -p /rootfs/recordings; chmod 0775 /rootfs/recordings
+RUN install -D -m 0644 /tmp/app/mediamtx.yml /rootfs/etc/mediamtx/mediamtx.yml
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=1.23.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="mediamtx" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="MediaMTX ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="mediamtx" version="${APP_VERSION}" release="${REVISION}" \
+      summary="MediaMTX ${APP_VERSION}, live video server: takes one stream and serves it to browsers, players and cameras" \
+      description="The MediaMTX release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="MediaMTX ${APP_VERSION}" \
+      io.openshift.tags="mediamtx,video,streaming,cameras" \
+      io.openshift.expose-services="8554:rtsp,1935:rtmp,8888:hls,8889:webrtc,8890:srt"
+ENV HOME=/tmp TZ=UTC
+VOLUME /recordings
+EXPOSE 8554 1935 8888 8889 8890
+USER 65532
+ENTRYPOINT ["/usr/local/bin/mediamtx"]
+CMD ["/etc/mediamtx/mediamtx.yml"]

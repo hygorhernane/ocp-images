@@ -1,0 +1,14 @@
+#!/bin/sh
+# Writes the list of descriptions to /tmp/swagger-ui (the web root links to it) and starts nginx.
+set -eu
+mkdir -p /tmp/swagger-ui
+specs=${SPEC_URLS:-Example=specs/openapi.yaml}
+case $specs${VALIDATOR_URL:-} in *[\"\'\\\<\>\`]*) echo "SPEC_URLS or VALIDATOR_URL has a character that is not allowed" >&2; exit 1;; esac
+try='["get", "put", "post", "delete", "options", "head", "patch", "trace"]'; [ "${TRY_IT_OUT:-true}" = true ] || try='[]'
+val=null; [ -z "${VALIDATOR_URL:-}" ] || val="\"$VALIDATOR_URL\""
+{ echo 'window.onload = function () { window.ui = SwaggerUIBundle({ urls: ['
+  (IFS=,; for s in $specs; do printf '  { name: "%s", url: "%s" },\n' "${s%%=*}" "${s#*=}"; done)
+  echo "], dom_id: '#swagger-ui', deepLinking: true, validatorUrl: $val, supportedSubmitMethods: $try,"
+  echo "presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset], plugins: [SwaggerUIBundle.plugins.DownloadUrl], layout: 'StandaloneLayout' }); };"
+} > /tmp/swagger-ui/swagger-initializer.js
+exec "$@"

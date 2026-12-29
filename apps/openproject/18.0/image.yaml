@@ -1,0 +1,10 @@
+name: openproject
+version: "18.0.3"
+revision: 2
+base: registry.access.redhat.com/ubi10/ubi:latest
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.openproject.org
+license: GPL-3.0-only
+commit: 9d1ffe483b2ed987d8b24d869cf4a0691314d3e8   # tag v18.0.3
+ruby: "4.0.10"                                      # sha256 b53eef33... (cache.ruby-lang.org index)
+node: "24.24.0"                                     # build only, for the frontend assets

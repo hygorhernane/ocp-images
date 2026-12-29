@@ -1,0 +1,46 @@
+#!/usr/bin/php
+<?php
+// Kubernetes adds <SERVICE>_PORT=tcp://<ip>:<port> for every Service in the namespace ("service links"). A Service
+// named like one of the settings (drupal-db -> DRUPAL_DB_PORT, redis -> REDIS_PORT, db -> DB_PORT) would override it,
+// so drop exactly those variables: a tcp:// value whose <NAME>_PORT_<port>_TCP partner Kubernetes sets with it.
+function oc_clean_env(): array {
+    $env = getenv();
+    foreach ($env as $k => $v) {
+        if (str_ends_with($k, '_PORT') && preg_match('#^(tcp|udp|sctp)://[0-9A-Fa-f.:\[\]]+:([0-9]+)$#', $v, $m)
+            && isset($env[$k . '_' . $m[2] . '_' . strtoupper($m[1])])) {
+            unset($env[$k]);
+        }
+    }
+    return $env;
+}
+umask(0002);   // new files and folders group-writable: OpenShift runs us as a random UID in group 0
+// Prepares /var/snipeit on a fresh volume (any UID, group 0): storage/ and uploads/ seeded from the image, without
+// overwriting anything already there. Then runs the command.
+function seed(string $src, string $dst): void {
+    if (!is_dir($dst)) { mkdir($dst, 0775, true); }
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($src, FilesystemIterator::SKIP_DOTS),
+                                        RecursiveIteratorIterator::SELF_FIRST);
+    foreach ($it as $f) {
+        $to = $dst . '/' . substr($f->getPathname(), strlen($src) + 1);
+        if ($f->isDir()) { if (!is_dir($to)) { mkdir($to, 0775, true); } } elseif (!file_exists($to)) { copy($f->getPathname(), $to); }
+    }
+}
+seed('/usr/share/snipeit/storage', '/var/snipeit/storage');
+seed('/usr/share/snipeit/uploads', '/var/snipeit/uploads');
+foreach (['framework/cache/data', 'framework/sessions', 'framework/views', 'logs', 'private_uploads', 'app/backups'] as $sub) {
+    if (!is_dir("/var/snipeit/storage/$sub")) { mkdir("/var/snipeit/storage/$sub", 0775, true); }
+}
+if ((getenv('APP_KEY') ?: '') === '' || getenv('APP_KEY') === 'ChangeMe') {
+    fwrite(STDERR, "APP_KEY is required (for example: base64: followed by 32 random bytes in base64)\n"); exit(2);
+}
+// Replace this process with the command (no shell in the image).
+$cmd = array_slice($argv, 1);
+$bin = $cmd[0] ?? '';
+if ($bin !== '' && $bin[0] !== '/') {
+    foreach (explode(':', getenv('PATH') ?: '/usr/local/bin:/usr/bin:/usr/sbin') as $dir) {
+        if (is_executable("$dir/$bin")) { $bin = "$dir/$bin"; break; }
+    }
+}
+pcntl_exec($bin, array_slice($cmd, 1), oc_clean_env());
+fwrite(STDERR, 'cannot run: ' . ($cmd[0] ?? '(none)') . "\n");
+exit(127);

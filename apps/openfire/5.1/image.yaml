@@ -1,0 +1,8 @@
+name: openfire
+version: "5.1.2"
+revision: 1
+base: registry.access.redhat.com/hi/openjdk:21-runtime   # builder: openjdk:21-runtime-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.igniterealtime.org/projects/openfire/
+license: Apache-2.0
+sha256: 0f45006e319fb36bf869ef9ca3a3bef930a1bd683a792883b0b0b4c9a3974680

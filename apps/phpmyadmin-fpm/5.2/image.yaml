@@ -1,0 +1,9 @@
+name: phpmyadmin-fpm
+version: "5.2.3"
+revision: 2
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.phpmyadmin.net/downloads/
+license: GPL-2.0-or-later
+sha256: 12ba1c425fa4071abbd4e7668c9ebdeac0b0755a467a6d6d5026122bb47c102b   # matches the published SHA-256; signature checked too
+signing_key: "3D06A59ECE730EB71B511C17CE752F178259BD92 (phpMyAdmin release manager, keys/phpmyadmin-release.asc)"

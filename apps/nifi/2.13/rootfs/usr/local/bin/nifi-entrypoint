@@ -1,0 +1,33 @@
+#!/bin/bash
+# Prepares /var/nifi, lets NiFi's bootstrap make the certificate and the start command, and becomes NiFi itself.
+set -euo pipefail; umask 0002
+H=/opt/nifi; D=/var/nifi; C=$D/conf; P=$C/nifi.properties; cd "$D"
+mkdir -p "$C" "$D/extensions" "$D/python_extensions" /tmp/nifi-work
+for f in "$H"/conf/*; do n=$C/${f##*/}; [ -e "$n" ] || cp "$f" "$n"; done
+cp "$H/conf/logback.xml" "$C/logback.xml"
+[ ! -d /etc/nifi ] || for f in /etc/nifi/*; do [ ! -f "$f" ] || cp "$f" "$C/${f##*/}"; done
+
+# nifi.properties is written again at every start: the image's file, the secrets NiFi made at the first start, then
+# every variable of the container whose name starts with "nifi."
+declare -A new=()
+while IFS='=' read -r k v || [ -n "$k" ]; do
+  case $k in nifi.sensitive.props.key|nifi.security.keystorePasswd|nifi.security.keyPasswd|nifi.security.truststorePasswd) [ -z "$v" ] || new[$k]=$v;; esac
+done < "$P"
+while IFS= read -r -d '' e; do k=${e%%=*}; [[ $k != nifi.* ]] || new[$k]=${e#*=}; done < "/proc/$$/environ"
+{ while IFS= read -r l || [ -n "$l" ]; do
+    k=${l%%=*}; if [[ $l == nifi.*=* && -v new[$k] ]]; then printf '%s=%s\n' "$k" "${new[$k]}"; unset "new[$k]"; else printf '%s\n' "$l"; fi
+  done < "$H/conf/nifi.properties"
+  for k in "${!new[@]}"; do printf '%s=%s\n' "$k" "${new[$k]}"; done; } > "$P.new"
+mv "$P.new" "$P"
+
+if [ -n "${SINGLE_USER_CREDENTIALS_USERNAME:-}" ] && [ -n "${SINGLE_USER_CREDENTIALS_PASSWORD:-}" ]; then
+  [ ${#SINGLE_USER_CREDENTIALS_USERNAME} -ge 4 ] && [ ${#SINGLE_USER_CREDENTIALS_PASSWORD} -ge 12 ] || { echo "the user name needs 4 characters or more and the password 12" >&2; exit 1; }
+  java -Xmx64m -cp "$H/lib/bootstrap/*" "-Dnifi.properties.file.path=$P" org.apache.nifi.authentication.single.user.command.SetSingleUserCredentials \
+    "$SINGLE_USER_CREDENTIALS_USERNAME" "$SINGLE_USER_CREDENTIALS_PASSWORD" >/dev/null
+fi
+unset SINGLE_USER_CREDENTIALS_PASSWORD
+{ while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l"; done < "$H/conf/bootstrap.conf"; printf '\nlib.dir=/opt/nifi/lib\njava.arg.2=%s\n' "${JAVA_HEAP:--XX:MaxRAMPercentage=60}"; } > "$C/bootstrap.conf"
+if [ "${1:-run}" != run ]; then exec "$@"; fi
+run=$(java -Xmx64m -cp "$C:$H/lib/bootstrap/*" -Dlogback.statusListenerClass=ch.qos.logback.core.status.NopStatusListener -Dorg.apache.nifi.bootstrap.config.log.dir=/tmp/nifi-logs \
+  "-Dorg.apache.nifi.bootstrap.config.file=$C/bootstrap.conf" org.apache.nifi.bootstrap.BootstrapProcess get-run-command) || { echo "$run"; exit 1; }
+exec $run

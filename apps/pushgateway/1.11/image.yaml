@@ -1,0 +1,9 @@
+name: pushgateway
+version: "1.11.4"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/prometheus/pushgateway
+license: Apache-2.0
+sha256_amd64: e6d631d1f511ce386de2dcbc3bd18a7165d8117588f2aefea15e89cf794751b3   # the project's own checksum list
+sha256_arm64: 022adcb52b919a800a5deeefb19533d6f3a76decd86af424197ccd5f1448e81d

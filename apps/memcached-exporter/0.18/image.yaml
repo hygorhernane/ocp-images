@@ -1,0 +1,9 @@
+name: memcached-exporter
+version: "0.18.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/prometheus/memcached_exporter
+license: Apache-2.0
+sha256_amd64: a8138e95dcd7ab2681b825fd77f365ce3378f99a107fb493bbdca80fc2dc92f8   # the project's own checksum list
+sha256_arm64: 1dd7aa32b81d6729d8fc00a31d10d8c49e20cb2bee7d35497c04cce7634b5dd2

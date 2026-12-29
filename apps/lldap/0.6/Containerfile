@@ -1,0 +1,49 @@
+# LLDAP 0.6.4: small LDAP directory with a web page for users and groups.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /data.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=0.6.4
+ARG SHA256_AMD64=6e670c299dfaa8f36ce8e07af39355bddd9ff826c1e433c2380d4bd6283b0290
+ARG SHA256_ARM64=76a4ef8959f2d58ab2b35de0378700dd7bbdd64cb658ccda1025f6111a04d3f7
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/lldap; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=amd64; sum=$SHA256_AMD64; url="https://github.com/lldap/lldap/releases/download/v${APP_VERSION}/amd64-lldap.tar.gz" ;; \
+      arm64) XARCH=aarch64; sum=$SHA256_ARM64; url="https://github.com/lldap/lldap/releases/download/v${APP_VERSION}/aarch64-lldap.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/${XARCH}-lldap/lldap" /rootfs/usr/local/bin/lldap; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/lldap/ \;; \
+    mkdir -p /rootfs/data; chmod 0775 /rootfs/data
+ARG TARGETARCH=amd64
+RUN set -eux; cd /tmp/app/*-lldap; mkdir -p /rootfs/app; cp -r app /rootfs/app/app; install -m 0755 lldap_set_password lldap_migration_tool /rootfs/usr/local/bin/; chmod -R u=rwX,g=rX,o=rX /rootfs/app
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=0.6.4
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="lldap" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="LLDAP ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="GPL-3.0-only" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="lldap" version="${APP_VERSION}" release="${REVISION}" \
+      summary="LLDAP ${APP_VERSION}, small LDAP directory with a web page for users and groups" \
+      description="The LLDAP release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="LLDAP ${APP_VERSION}" \
+      io.openshift.tags="lldap,ldap,directory" \
+      io.openshift.expose-services="3890:ldap,17170:http"
+ENV LLDAP_DATABASE_URL="sqlite:///data/users.db?mode=rwc" LLDAP_KEY_FILE= HOME=/tmp TZ=UTC
+WORKDIR /app
+VOLUME /data
+EXPOSE 3890 17170
+USER 65532
+ENTRYPOINT ["/usr/local/bin/lldap"]
+CMD ["run", "--config-file", "/data/lldap_config.toml"]

@@ -1,0 +1,8 @@
+name: osticket-fpm
+version: "1.18.5"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.4.29
+platforms: [linux/amd64, linux/arm64]
+upstream: https://osticket.com
+license: GPL-2.0-or-later
+sha256: f4babd1a60e83710a3e5b78ac2c53ab48b5d84ff1a0b73722a20269ede89f27b   # release

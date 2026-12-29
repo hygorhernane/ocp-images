@@ -1,0 +1,53 @@
+# step-ca 0.31.0: private certificate authority with ACME (Smallstep).
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /home/step.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=0.31.0
+ARG SHA256_AMD64=becdf68fc6c6385db0c9f3f896884a98e17eae0ad860f1d03267d07fea72cfe3
+ARG SHA256_ARM64=818dccab2fd53a8dd1a64cf84aba31a4fa9758f6fc6d5f28c6644fc84d8715e9
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/step-ca; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/smallstep/certificates/releases/download/v${APP_VERSION}/step-ca_linux_${APP_VERSION}_amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/smallstep/certificates/releases/download/v${APP_VERSION}/step-ca_linux_${APP_VERSION}_arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/step-ca" /rootfs/usr/local/bin/step-ca; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/step-ca/ \;; \
+    mkdir -p /rootfs/home/step; chmod 0775 /rootfs/home/step
+ARG STEP_VERSION=0.31.1
+ARG STEP_SHA256_AMD64=8144fbbfb63ed28516ede7d13c09c6d3f108b78cf127f6c0394a4d72ae545cb0
+ARG STEP_SHA256_ARM64=8472edb64146a65b1806efb30067e8cfc064c511e60d8c63a41d402f5d88caae
+RUN set -eux; cd /tmp; case "$TARGETARCH" in amd64) sum=$STEP_SHA256_AMD64 ;; arm64) sum=$STEP_SHA256_ARM64 ;; esac; \
+    curl -fsSL -o step.tgz "https://github.com/smallstep/cli/releases/download/v${STEP_VERSION}/step_linux_${STEP_VERSION}_${TARGETARCH}.tar.gz"; \
+    echo "$sum  step.tgz" | sha256sum -c -; mkdir step; tar -xzf step.tgz -C step --strip-components=1; \
+    install -m 0755 step/bin/step /rootfs/usr/local/bin/step
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=0.31.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="step-ca" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="step-ca ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="step-ca" version="${APP_VERSION}" release="${REVISION}" \
+      summary="step-ca ${APP_VERSION}, private certificate authority with ACME (Smallstep)" \
+      description="The step-ca release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="step-ca ${APP_VERSION}" \
+      io.openshift.tags="step-ca,certificates,acme,pki" \
+      io.openshift.expose-services="9000:https"
+ENV STEPPATH=/home/step HOME=/home/step TZ=UTC
+VOLUME /home/step
+EXPOSE 9000
+USER 65532
+ENTRYPOINT ["/usr/local/bin/step-ca"]
+CMD ["/home/step/config/ca.json", "--password-file=/etc/step-ca/password"]

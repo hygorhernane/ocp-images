@@ -1,0 +1,44 @@
+# ZITADEL 4.23.2: identity platform: single sign-on, OIDC, SAML, passkeys.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; keeps nothing on disk.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=4.23.2
+ARG SHA256_AMD64=ef8845f856a2b02d934db0c9a48586db9a600dab71d2f620e4aa145a5a8a577b
+ARG SHA256_ARM64=d11fe800d549ac5186807969f4262b186ed97b908a96c7a7fb036c9588adccd6
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/zitadel; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/zitadel/zitadel/releases/download/v${APP_VERSION}/zitadel-linux-amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/zitadel/zitadel/releases/download/v${APP_VERSION}/zitadel-linux-arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/zitadel-linux-${TARGETARCH}/zitadel" /rootfs/usr/local/bin/zitadel; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/zitadel/ \;
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=4.23.2
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="zitadel" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="ZITADEL ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="zitadel" version="${APP_VERSION}" release="${REVISION}" \
+      summary="ZITADEL ${APP_VERSION}, identity platform: single sign-on, OIDC, SAML, passkeys" \
+      description="The ZITADEL release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="ZITADEL ${APP_VERSION}" \
+      io.openshift.tags="zitadel,oidc,saml,identity" \
+      io.openshift.expose-services="8080:http"
+ENV HOME=/tmp TZ=UTC
+EXPOSE 8080
+USER 65532
+ENTRYPOINT ["/usr/local/bin/zitadel"]
+CMD ["start-from-init", "--masterkeyFromEnv", "--tlsMode", "external"]

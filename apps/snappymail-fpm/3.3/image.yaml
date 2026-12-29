@@ -1,0 +1,8 @@
+name: snappymail-fpm
+version: "3.3.3"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://snappymail.eu
+license: AGPL-3.0-only
+sha256: fc94480050e3d8a4dea4911561444a09ca881f17a46e527fa75ff830217ab88d   # release

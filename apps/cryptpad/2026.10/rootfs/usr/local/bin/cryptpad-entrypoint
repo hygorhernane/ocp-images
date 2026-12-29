@@ -1,0 +1,10 @@
+#!/bin/sh
+# Writes the config, prepares /var/cryptpad, builds the pages for this origin into /var/cryptpad/customize (CryptPad's
+# own start step), then runs the command.
+set -eu
+D=${CRYPTPAD_DATA_DIR:-/var/cryptpad}
+mkdir -p "$D/customize" "$D/datastore" "$D/data" "$D/block" "$D/blob"
+node /usr/share/cryptpad/make-config.js
+cd /cryptpad
+node scripts/build.js
+exec "$@"

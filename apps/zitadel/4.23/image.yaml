@@ -1,0 +1,9 @@
+name: zitadel
+version: "4.23.2"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://zitadel.com
+license: AGPL-3.0-only
+sha256_amd64: ef8845f856a2b02d934db0c9a48586db9a600dab71d2f620e4aa145a5a8a577b   # the project's own checksum list
+sha256_arm64: d11fe800d549ac5186807969f4262b186ed97b908a96c7a7fb036c9588adccd6

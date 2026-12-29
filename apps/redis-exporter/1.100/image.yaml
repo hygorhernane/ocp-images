@@ -1,0 +1,9 @@
+name: redis-exporter
+version: "1.100.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/oliver006/redis_exporter
+license: MIT
+sha256_amd64: bae390cfbc09b83c739a2d440a3cd73dd2be7c437bc0e9ecf39d599d7e043047   # the project's own checksum list
+sha256_arm64: bb7287fae0d49ed5bded8df77f26aee7caf4fa9b0f391774c0a418c22c2744aa

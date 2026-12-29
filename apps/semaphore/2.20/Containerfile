@@ -1,0 +1,60 @@
+# semaphore: Semaphore UI (web page that runs Ansible, OpenTofu and scripts) on Red Hat's hardened Python 3.13 (Red
+# Hat Hardened Images). The project's own static binary (SHA-256 pinned per architecture) with ansible-core, OpenTofu
+# from Red Hat's hardened image, git and SSH. No package manager; runs as any UID with a read-only root; data in
+# /var/lib/semaphore.
+ARG PY_RELEASE=3.13
+ARG BASE_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}-builder
+
+FROM registry.access.redhat.com/hi/opentofu:1.13 AS tofu
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG PY_RELEASE
+ARG APP_VERSION=2.20.26
+ARG ANSIBLE_CORE_VERSION=2.22.1
+ARG TARGETARCH=amd64
+ARG SHA256_AMD64=24045da46547e0bb18c59c5d6d3013112cbf975c910828d6e82d8733ce5d22da
+ARG SHA256_ARM64=4ba8d7b3921ed1fd3cec94be4ee3bebc7fd39125130e5cdb79b9fabcc85faa31
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 gcc gcc-c++ tar gzip "python${PY_RELEASE}-devel-$(rpm -q --qf %{version} python${PY_RELEASE})" libffi-devel && dnf clean all
+RUN set -eux; python${PY_RELEASE} -m venv /opt/venv; /opt/venv/bin/pip install --no-cache-dir --upgrade pip; \
+    /opt/venv/bin/pip install --no-cache-dir "ansible-core==${ANSIBLE_CORE_VERSION}" kubernetes jmespath netaddr requests pywinrm; \
+    case "$TARGETARCH" in amd64) sum=$SHA256_AMD64 ;; arm64) sum=$SHA256_ARM64 ;; *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o /tmp/s.tgz "https://github.com/semaphoreui/semaphore/releases/download/v${APP_VERSION}/semaphore_${APP_VERSION}_linux_${TARGETARCH}.tar.gz"; echo "$sum  /tmp/s.tgz" | sha256sum -c -; tar -xzf /tmp/s.tgz -C /usr/local/bin semaphore; \
+    /opt/venv/bin/pip freeze > /opt/venv/requirements.txt; /opt/venv/bin/pip uninstall -y pip; find /opt/venv -name '__pycache__' -prune -exec rm -rf {} +
+
+COPY --from=runtime / /rootfs/
+COPY --from=tofu /usr/bin/tofu /rootfs/usr/local/bin/tofu
+RUN install -m 0755 /usr/local/bin/semaphore /rootfs/usr/local/bin/semaphore
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install bash coreutils-single grep sed findutils tar gzip git openssh-clients; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf; \
+    cp -a /opt/venv /rootfs/opt/venv; mkdir -p /rootfs/var/lib/semaphore; chgrp 0 /rootfs/var/lib/semaphore; chmod 0775 /rootfs/var/lib/semaphore
+COPY rootfs/ /rootfs/
+RUN set -eux; ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=2.20.26
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="semaphore" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Semaphore UI ${APP_VERSION} on Red Hat's hardened Python 3.13" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="semaphore" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Semaphore UI ${APP_VERSION}, web page that runs Ansible, OpenTofu and scripts" \
+      description="Semaphore UI on Red Hat's hardened Python 3.13. No package manager, runs as any UID." \
+      io.k8s.display-name="Semaphore UI ${APP_VERSION}" \
+      io.openshift.tags="semaphore,ansible,opentofu,automation" \
+      io.openshift.expose-services="3000:http"
+ENV PATH=/opt/venv/bin:/usr/local/bin:/usr/bin PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 LANG=C.UTF-8 TZ=UTC HOME=/tmp SEMAPHORE_TMP_PATH=/tmp/semaphore SEMAPHORE_PORT=3000 SEMAPHORE_DB_DIALECT=postgres ANSIBLE_FORCE_COLOR=true ANSIBLE_LOCAL_TEMP=/tmp/ansible ANSIBLE_HOME=/tmp/.ansible
+WORKDIR /var/lib/semaphore
+VOLUME /var/lib/semaphore
+EXPOSE 3000
+USER 65532
+ENTRYPOINT ["/usr/local/bin/semaphore"]
+CMD ["server", "--no-config"]

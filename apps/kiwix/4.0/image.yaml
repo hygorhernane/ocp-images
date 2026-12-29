@@ -1,0 +1,9 @@
+name: kiwix
+version: "4.0.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://kiwix.org
+license: GPL-3.0-or-later
+sha256_amd64: 15c1737f506181916b5c1785eec82b0ebb8f0a8b0fece821de2e25d3c83128e5   # taken by us; the project publishes only MD5, which matched
+sha256_arm64: e47f899d2a751768dd1607bb254d2f9d7add51bdb76bbb3a72885fff8d1e500d

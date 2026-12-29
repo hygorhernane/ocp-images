@@ -1,0 +1,70 @@
+# XWiki 18.4 LTS on Tomcat 10.1 and Red Hat's OpenJDK 25 runtime (UBI 10), with the PostgreSQL driver. Port 8080.
+# The web app is read-only. hibernate.cfg.xml and xwiki.cfg (database password, cookie keys) are written at each
+# start into /tmp/xwiki-conf from XWIKI_* variables, and Tomcat serves that folder on top of WEB-INF (PreResources
+# in XWiki's own META-INF/context.xml). xwiki.properties stays in the image (XWiki reads its allowed-paths setting
+# from it): data in /var/xwiki/data. To change other xwiki.properties settings, derive an image. Data (attachments, extensions, Solr index) in
+# /var/xwiki. Tomcat's work, temp and log folders are in /tmp. Any UID, read-only root.
+ARG BASE_IMAGE=registry.access.redhat.com/ubi10/openjdk-25-runtime:latest
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG APP_VERSION
+ARG APP_SHA256
+ARG TOMCAT_VERSION=10.1.63
+ARG TOMCAT_SHA512=389f995f6b4abd81a5862b11ab3f239dcd22a158cd62ef97020aed6b1d6780a286f451a75db955d75495185217151373234970ddaf0de91ab3ed29cb0ded3ec3
+ARG PGJDBC_VERSION=42.7.15
+ARG PGJDBC_SHA256=9776fca62dfc84f312d5c1aff9791f6f3cf56d518a8eca4a3a8dca7a95ef8881
+RUN microdnf -y install tar gzip unzip && microdnf clean all
+WORKDIR /build
+RUN set -eux; test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; exit 1; }; \
+    curl -fsSLo tomcat.tgz "https://archive.apache.org/dist/tomcat/tomcat-10/v${TOMCAT_VERSION}/bin/apache-tomcat-${TOMCAT_VERSION}.tar.gz"; \
+    echo "${TOMCAT_SHA512}  tomcat.tgz" | sha512sum -c -; \
+    mkdir -p /opt/tomcat; tar -xzf tomcat.tgz -C /opt/tomcat --strip-components=1; rm tomcat.tgz; \
+    rm -rf /opt/tomcat/webapps/* /opt/tomcat/bin/*.bat /opt/tomcat/temp /opt/tomcat/work /opt/tomcat/logs; \
+    ln -s /tmp/tomcat/temp /opt/tomcat/temp; ln -s /tmp/tomcat/work /opt/tomcat/work; ln -s /tmp/tomcat/logs /opt/tomcat/logs; \
+    ln -s /tmp/tomcat/Catalina /opt/tomcat/conf/Catalina; \
+    curl -fsSLo xwiki.war "https://maven.xwiki.org/releases/org/xwiki/platform/xwiki-platform-distribution-war/${APP_VERSION}/xwiki-platform-distribution-war-${APP_VERSION}.war"; \
+    echo "${APP_SHA256}  xwiki.war" | sha256sum -c -; \
+    W=/opt/tomcat/webapps/ROOT; mkdir -p $W; unzip -q xwiki.war -d $W; rm xwiki.war; \
+    curl -fsSLo $W/WEB-INF/lib/postgresql-${PGJDBC_VERSION}.jar "https://repo1.maven.org/maven2/org/postgresql/postgresql/${PGJDBC_VERSION}/postgresql-${PGJDBC_VERSION}.jar"; \
+    echo "${PGJDBC_SHA256}  $W/WEB-INF/lib/postgresql-${PGJDBC_VERSION}.jar" | sha256sum -c -; \
+    mkdir -p /opt/xwiki-templates; \
+    mv $W/WEB-INF/xwiki.cfg /opt/xwiki-templates/xwiki.cfg; \
+    P=$W/WEB-INF/xwiki.properties; \
+    sed -i -e 's|^# environment.permanentDirectory = .*|environment.permanentDirectory=/var/xwiki/data|' $P; \
+    printf '\n# Container image: xwiki.cfg and hibernate.cfg.xml are written at start into /tmp/xwiki-conf and served on top\n# of WEB-INF; XWiki must be told that folder is allowed.\nenvironment.servlet.allowedRealPaths=/opt/tomcat/webapps/ROOT/,/tmp/xwiki-conf/\n' >> $P; \
+    grep -q '^environment.permanentDirectory=/var/xwiki/data' $P; \
+    rm -f $W/WEB-INF/hibernate.cfg.xml; \
+    sed -i 's|<Resources cacheMaxSize="120176" */>|<Resources cacheMaxSize="120176"><PreResources className="org.apache.catalina.webresources.DirResourceSet" base="/tmp/xwiki-conf" webAppMount="/WEB-INF" readOnly="true"/></Resources>|' $W/META-INF/context.xml; \
+    grep -q PreResources $W/META-INF/context.xml; \
+    chmod -R u=rwX,g=rX,o=rX /opt/tomcat /opt/xwiki-templates
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=2
+USER 0
+COPY --from=fetch /opt/tomcat /opt/tomcat
+COPY --from=fetch /opt/xwiki-templates /opt/xwiki-templates
+COPY rootfs/ /
+RUN set -eux; install -d -m 2775 -o 1001 -g 0 /var/xwiki; chmod 0755 /usr/local/bin/xwiki-entrypoint; \
+    sed -i 's|<Server port="8005" shutdown="SHUTDOWN">|<Server port="-1" shutdown="SHUTDOWN">|' /opt/tomcat/conf/server.xml; \
+    sed -i '/<Valve className="org.apache.catalina.valves.AccessLogValve"/,/\/>/d' /opt/tomcat/conf/server.xml; \
+    grep -q 'port="-1"' /opt/tomcat/conf/server.xml
+LABEL org.opencontainers.image.title="xwiki" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="XWiki ${APP_VERSION} LTS on Tomcat 10.1 and OpenJDK 25 (UBI 10), PostgreSQL" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="LGPL-2.1-or-later" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="xwiki" version="${APP_VERSION}" release="${REVISION}" \
+      summary="XWiki ${APP_VERSION}" \
+      description="XWiki ${APP_VERSION} LTS on Tomcat 10.1 and Red Hat OpenJDK 25 (UBI 10), with the PostgreSQL driver. Read-only web app; data in /var/xwiki. Any UID." \
+      io.k8s.display-name="XWiki ${APP_VERSION}" \
+      io.openshift.expose-services="8080:http" \
+      io.openshift.tags="xwiki,wiki,java,tomcat"
+USER 1001
+ENV CATALINA_HOME=/opt/tomcat CATALINA_BASE=/opt/tomcat CATALINA_TMPDIR=/tmp/tomcat/temp HOME=/tmp
+WORKDIR /var/xwiki
+VOLUME /var/xwiki
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/xwiki-entrypoint"]
+CMD ["/opt/tomcat/bin/catalina.sh", "run"]

@@ -1,0 +1,47 @@
+# Quickwit 0.9.3: search in logs and traces that are kept in S3.
+# The project's own release program (checksum pinned per architecture) on Red Hat's minimal hardened base
+# (hi/core-runtime: glibc, certificates and time zones). No shell, no package manager. Runs as any UID with a
+# read-only root; data in /quickwit/qwdata.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip xz unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=0.9.3
+ARG SHA256_AMD64=8ffce7d904fb270aed3d0b2dc0003ec34329d5ba51d048a9d73e1d10109a8aaa
+ARG SHA256_ARM64=8f1ed37aa65d6fea46a18283910bf386d728a393d03e2e13d2c6d96f55699236
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/quickwit; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/quickwit-oss/quickwit/releases/download/v${APP_VERSION}/quickwit-v${APP_VERSION}-x86_64-unknown-linux-gnu.tar.gz" ;; \
+      arm64) XARCH=aarch64; sum=$SHA256_ARM64; url="https://github.com/quickwit-oss/quickwit/releases/download/v${APP_VERSION}/quickwit-v${APP_VERSION}-aarch64-unknown-linux-gnu.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/quickwit-v${APP_VERSION}/quickwit" /rootfs/usr/local/bin/quickwit; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/quickwit/ \;; \
+    mkdir -p /rootfs/quickwit/qwdata; chmod 0775 /rootfs/quickwit/qwdata
+RUN install -D -m 0644 /tmp/app/quickwit-v*/config/quickwit.yaml /rootfs/etc/quickwit/quickwit.yaml
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=0.9.3
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="quickwit" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Quickwit ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="quickwit" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Quickwit ${APP_VERSION}, search in logs and traces that are kept in S3" \
+      description="The Quickwit release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Quickwit ${APP_VERSION}" \
+      io.openshift.tags="quickwit,search,logs,traces" \
+      io.openshift.expose-services="7280:http,7281:grpc"
+ENV QW_CONFIG=/etc/quickwit/quickwit.yaml QW_DATA_DIR=/quickwit/qwdata QW_LISTEN_ADDRESS=0.0.0.0 QW_DISABLE_TELEMETRY=1 NO_COLOR=true HOME=/tmp TZ=UTC
+VOLUME /quickwit/qwdata
+EXPOSE 7280 7281
+USER 65532
+ENTRYPOINT ["/usr/local/bin/quickwit"]
+CMD ["run"]

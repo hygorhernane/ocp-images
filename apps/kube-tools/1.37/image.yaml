@@ -1,0 +1,7 @@
+name: kube-tools
+version: "1.37"
+revision: 2
+base: registry.access.redhat.com/ubi10/ubi-minimal:latest
+platforms: [linux/amd64, linux/arm64]
+upstream: https://kubernetes.io
+license: Apache-2.0

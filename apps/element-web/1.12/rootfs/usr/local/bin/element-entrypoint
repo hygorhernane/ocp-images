@@ -1,0 +1,22 @@
+#!/bin/sh
+# Writes /tmp/element/config.json (the web root links to it): a mounted /etc/element/config.json wins; otherwise a
+# minimal config from ELEMENT_HOMESERVER_URL (required) and ELEMENT_SERVER_NAME / ELEMENT_BRAND (optional).
+set -eu
+mkdir -p /tmp/element
+if [ -f /etc/element/config.json ]; then
+  cp /etc/element/config.json /tmp/element/config.json
+else
+  : "${ELEMENT_HOMESERVER_URL:?set ELEMENT_HOMESERVER_URL or mount /etc/element/config.json}"
+  name=${ELEMENT_SERVER_NAME:-$(echo "$ELEMENT_HOMESERVER_URL" | sed -E 's#^https?://##; s#[/:].*$##')}
+  cat > /tmp/element/config.json <<JSON
+{
+  "default_server_config": {"m.homeserver": {"base_url": "$ELEMENT_HOMESERVER_URL", "server_name": "$name"}},
+  "brand": "${ELEMENT_BRAND:-Element}",
+  "disable_custom_urls": ${ELEMENT_DISABLE_CUSTOM_URLS:-false},
+  "disable_guests": true,
+  "show_labs_settings": false,
+  "default_theme": "light"
+}
+JSON
+fi
+exec "$@"

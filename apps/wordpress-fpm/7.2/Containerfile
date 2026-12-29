@@ -1,0 +1,55 @@
+# wordpress-fpm: WordPress on our hardened php-fpm 8.5 (Red Hat Hardened Images: no shell, no package manager), with WP-CLI.
+# Serves FastCGI on port 9000; the generic nginx image is the web front (nginx-site.conf).
+# WordPress core is read-only in the image; wp-content (themes, plugins, uploads) lives in /var/wordpress (a volume),
+# seeded with the bundled themes and plugins on first start. Configured by environment variables (wp-config.php).
+ARG BASE_IMAGE=quay.io/hygorhernane/php-fpm:8.5.14
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG APP_VERSION
+ARG APP_SHA256
+ARG WPCLI_VERSION=3.0.1
+ARG WPCLI_SHA256=9fa301a5a49818abc77f5a0c70656978487cefc53150c1abc3ac2562d733a161
+RUN microdnf -y install tar gzip && microdnf clean all
+WORKDIR /src
+RUN set -eux; \
+    test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; exit 1; }; \
+    curl -fsSL -o wp.tgz "https://wordpress.org/wordpress-${APP_VERSION}.tar.gz"; \
+    echo "${APP_SHA256}  wp.tgz" | sha256sum -c -; \
+    tar -xzf wp.tgz; rm wp.tgz; \
+    mkdir -p /out/usr/share/wordpress; mv wordpress/wp-content /out/usr/share/wordpress/wp-content; \
+    rm -f wordpress/wp-config-sample.php wordpress/readme.html wordpress/license.txt; \
+    curl -fsSL -o /out/wp-cli.phar "https://github.com/wp-cli/wp-cli/releases/download/v${WPCLI_VERSION}/wp-cli-${WPCLI_VERSION}.phar"; \
+    echo "${WPCLI_SHA256}  /out/wp-cli.phar" | sha256sum -c -; \
+    install -d -m 2775 /out/var/wordpress; \
+    chmod -R u=rwX,g=rX,o=rX /src/wordpress /out/usr/share/wordpress
+COPY wp-config.php /src/wordpress/wp-config.php
+COPY wp-cli.yml /src/wordpress/wp-cli.yml
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=2
+COPY --from=fetch --chown=0:0 /src/wordpress/ /var/www/html/
+COPY --from=fetch --chown=0:0 /out/usr/share/wordpress/ /usr/share/wordpress/
+COPY --from=fetch --chown=0:0 /out/wp-cli.phar /usr/local/lib/wp-cli.phar
+COPY rootfs/ /
+# The base has no shell: the data folder is made in the fetch stage and copied in (group 0, group-writable).
+COPY --from=fetch --chown=65532:0 /out/var/ /var/
+USER 65532
+
+LABEL org.opencontainers.image.title="wordpress-fpm" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="WordPress ${APP_VERSION} (PHP-FPM) for OpenShift and Kubernetes" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="GPL-2.0-or-later" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="wordpress-fpm" version="${APP_VERSION}" release="${REVISION}" \
+      summary="WordPress ${APP_VERSION}" \
+      description="WordPress ${APP_VERSION} on hardened PHP-FPM 8.5 (no shell, no package manager), with WP-CLI. Core read-only; wp-content in /var/wordpress." \
+      io.k8s.display-name="WordPress ${APP_VERSION} (PHP-FPM)" \
+      io.openshift.expose-services="9000:fastcgi" \
+      io.openshift.tags="wordpress,cms,blog,php"
+
+ENV WP_CLI_CACHE_DIR=/tmp/wp-cli-cache
+VOLUME /var/wordpress
+ENTRYPOINT ["/usr/local/bin/wordpress-entrypoint"]
+CMD ["/usr/sbin/php-fpm", "--nodaemonize", "--fpm-config", "/etc/php-fpm.conf"]

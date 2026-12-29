@@ -1,0 +1,49 @@
+#!/usr/bin/php
+<?php
+// Create Dolibarr's database, or update it to the version of this image, with Dolibarr's own install pages.
+umask(0002);
+function env(string $k, ?string $default = null): string {
+    $v = getenv($k);
+    if ($v !== false && $v !== '') { return $v; }
+    if ($default === null) { fwrite(STDERR, "$k is required\n"); exit(2); }
+    return $default;
+}
+// Run one of the app's own commands (no shell in the image) and return what it printed.
+function run(array $cmd, string $cwd, bool $check = true): string {
+    $p = proc_open($cmd, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => STDERR], $pipes, $cwd);
+    $out = stream_get_contents($pipes[1]); $rc = proc_close($p);
+    if ($check && $rc !== 0) { fwrite(STDERR, substr(trim(strip_tags($out)), -3000) . "\nfailed: " . basename($cmd[1] ?? $cmd[0]) . " (exit $rc)\n"); exit(1); }
+    return $out;
+}
+
+$dir = '/var/www/html/install'; $lock = '/var/dolibarr/documents/install.lock'; $php = '/usr/bin/php';
+if (env('DOLI_INSTANCE_UNIQUE_ID') === '') { exit(2); }
+require '/var/www/html/conf/conf.php'; require '/var/www/html/filefunc.inc.php';
+$pg = $dolibarr_main_db_type === 'pgsql';
+$db = null;
+for ($i = 0; !$db; $i++) {   // the database may still be starting
+    try { $db = new PDO(($pg ? 'pgsql' : 'mysql') . ":host=$dolibarr_main_db_host;port=$dolibarr_main_db_port;dbname=$dolibarr_main_db_name", $dolibarr_main_db_user, $dolibarr_main_db_pass); }
+    catch (PDOException $e) { if ($i >= 60) { fwrite(STDERR, $e->getMessage() . "\n"); exit(1); } sleep(2); }
+}
+$get = function (string $name) use ($db, $dolibarr_main_db_prefix) {
+    try { return $db->query("SELECT value FROM {$dolibarr_main_db_prefix}const WHERE name = " . $db->quote($name) . ' ORDER BY entity LIMIT 1')->fetchColumn(); }
+    catch (PDOException $e) { return false; }
+};
+$conf = '/tmp/dolibarr-conf.php'; copy('/var/www/html/conf/conf.php', $conf);   // Dolibarr's pages insist on a settings file they could write
+$from = $get('MAIN_VERSION_LAST_UPGRADE') ?: $get('MAIN_VERSION_LAST_INSTALL'); $to = DOL_VERSION;
+@unlink($lock);
+if (!$from) {
+    $login = env('DOLI_ADMIN_LOGIN'); $pass = env('DOLI_ADMIN_PASSWORD'); $lang = env('DOLI_LANG', 'en_US');
+    echo "creating the database of Dolibarr $to\n";
+    run([$php, 'step2.php', '-c', $conf, 'set', $lang], $dir);
+    run([$php, 'step5.php', '-c', $conf, '', '', $lang, 'set', $login, $pass, $pass], $dir);
+    if (!$get('MAIN_VERSION_LAST_INSTALL')) { fwrite(STDERR, "the installation did not finish\n"); exit(1); }
+} elseif (version_compare($from, $to, '<')) {
+    echo "updating the database from $from to $to\n"; touch('/var/dolibarr/documents/upgrade.unlock');
+    // Dolibarr's scripts go from one main version to the next.
+    $f = (int) $from; $t = (int) $to; $steps = $f === $t ? [[$from, $to]] : array_map(fn($n) => ["$n.0.0", ($n + 1) . '.0.0'], range($f, $t - 1));
+    foreach ($steps as [$a, $b]) { run([$php, 'upgrade.php', '-c', $conf, $a, $b], $dir); run([$php, 'upgrade2.php', '-c', $conf, $a, $b], $dir); }
+    run([$php, 'step5.php', '-c', $conf, $from, $to, 'en_US', 'upgrade'], $dir); unlink('/var/dolibarr/documents/upgrade.unlock');
+} else { echo "the database is already at $from\n"; }
+if (version_compare($from ?: $to, $to, '>')) { fwrite(STDERR, "the database is newer ($from) than this image ($to)\n"); exit(1); }
+file_put_contents($lock, "locked by dolibarr-setup\n"); echo "done\n";

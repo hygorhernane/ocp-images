@@ -1,0 +1,8 @@
+name: openproject-hocuspocus
+version: "18.0.3"
+revision: 2
+base: registry.access.redhat.com/ubi10/nodejs-24-minimal:latest
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/opf/openproject/tree/dev/extensions/op-blocknote-hocuspocus
+license: GPL-3.0-only
+commit: 9d1ffe483b2ed987d8b24d869cf4a0691314d3e8   # OpenProject tag v18.0.3

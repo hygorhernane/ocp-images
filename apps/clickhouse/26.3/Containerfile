@@ -1,0 +1,55 @@
+# ClickHouse 26.3.87.14: column database for analytics (26.3 LTS).
+# The project's own release program (checksum pinned per architecture) on Red Hat's minimal hardened base
+# (hi/core-runtime: glibc, certificates and time zones). No shell, no package manager. Runs as any UID with a
+# read-only root; data in /var/lib/clickhouse.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=26.3.87.14
+ARG SHA256_AMD64=91c5c383e7066e31516288f50efe329af8d778970604d507b4984a38b9c6223f
+ARG SHA256_ARM64=96be0c9cd3543f1cb773dd18f311f7a0c1df64e21d1bba7707bd0e5035c1cd1a
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/clickhouse; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/ClickHouse/ClickHouse/releases/download/v${APP_VERSION}-lts/clickhouse-common-static-${APP_VERSION}-amd64.tgz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/ClickHouse/ClickHouse/releases/download/v${APP_VERSION}-lts/clickhouse-common-static-${APP_VERSION}-arm64.tgz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/clickhouse-common-static-${APP_VERSION}/usr/bin/clickhouse" /rootfs/usr/local/bin/clickhouse; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/clickhouse/ \;; \
+    mkdir -p /rootfs/var/lib/clickhouse; chmod 0775 /rootfs/var/lib/clickhouse
+ARG SERVER_SHA256_AMD64=cb9c92362352bbc5feb6e88578ae05e29e70350bcea381dffaf428eb1fb1a8a6
+ARG SERVER_SHA256_ARM64=37e66f0f187038beea27b47c461dba0cb7906710fd05795602c9aa4504f228fc
+RUN set -eux; cd /tmp; case "$TARGETARCH" in amd64) sum=$SERVER_SHA256_AMD64 ;; arm64) sum=$SERVER_SHA256_ARM64 ;; esac; \
+    curl -fsSL -o server.tgz "https://github.com/ClickHouse/ClickHouse/releases/download/v${APP_VERSION}-lts/clickhouse-server-${APP_VERSION}-${TARGETARCH}.tgz"; \
+    echo "$sum  server.tgz" | sha256sum -c -; mkdir server; tar -xzf server.tgz -C server --strip-components=1; \
+    mkdir -p /rootfs/etc; cp -r server/etc/clickhouse-server server/etc/clickhouse-keeper /rootfs/etc/; mkdir -p /rootfs/etc/clickhouse-server/config.d /rootfs/etc/clickhouse-server/users.d; \
+    chmod -R a+rX,go-w /rootfs/etc/clickhouse-server /rootfs/etc/clickhouse-keeper; \
+    for l in clickhouse-server clickhouse-client clickhouse-keeper clickhouse-local; do ln -s clickhouse /rootfs/usr/local/bin/$l; done
+COPY rootfs/ /rootfs/
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=26.3.87.14
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="clickhouse" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="ClickHouse ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="clickhouse" version="${APP_VERSION}" release="${REVISION}" \
+      summary="ClickHouse ${APP_VERSION}, column database for analytics (26.3 LTS)" \
+      description="The ClickHouse release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="ClickHouse ${APP_VERSION}" \
+      io.openshift.tags="clickhouse,database,analytics" \
+      io.openshift.expose-services="8123:http,9000:native,9363:metrics"
+ENV CLICKHOUSE_USER=default HOME=/tmp TZ=UTC
+VOLUME /var/lib/clickhouse
+EXPOSE 8123 9000 9363
+USER 65532
+ENTRYPOINT ["/usr/local/bin/clickhouse"]
+CMD ["server", "--config-file=/etc/clickhouse-server/config.xml"]

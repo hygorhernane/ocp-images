@@ -1,0 +1,51 @@
+# atlantis: Atlantis (OpenTofu and Terraform plans in pull requests) on Red Hat's hardened git image. The project's own static
+# binary (SHA-256 pinned per architecture) and OpenTofu from Red Hat's hardened image. Terraform itself is not included (BUSL).
+# bash stays: Atlantis runs its workflow steps with it. Runs as any UID with a read-only root; data in /var/lib/atlantis.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/git:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/git:latest-builder
+
+FROM registry.access.redhat.com/hi/opentofu:1.13 AS tofu
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=0.50.0
+ARG TARGETARCH=amd64
+ARG SHA256_AMD64=f07328d3be2c9704c566a8a02366427b4da3f57e0ef112daebf6829e6b636fe9
+ARG SHA256_ARM64=457224711d024c4d36a7eb4e705b5be3a0a35b793b812b9bed7be9d67c53356a
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 unzip && dnf clean all
+COPY --from=runtime / /rootfs/
+COPY --from=tofu /usr/bin/tofu /rootfs/usr/local/bin/tofu
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install grep sed findutils openssh-clients ca-certificates; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf; \
+    case "$TARGETARCH" in amd64) sum=$SHA256_AMD64 ;; arm64) sum=$SHA256_ARM64 ;; *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o /tmp/a.zip "https://github.com/runatlantis/atlantis/releases/download/v${APP_VERSION}/atlantis_linux_${TARGETARCH}.zip"; \
+    echo "$sum  /tmp/a.zip" | sha256sum -c -; unzip -q /tmp/a.zip atlantis -d /tmp; install -m 0755 /tmp/atlantis /rootfs/usr/local/bin/atlantis; \
+    mkdir -p /rootfs/var/lib/atlantis; chgrp 0 /rootfs/var/lib/atlantis; chmod 0775 /rootfs/var/lib/atlantis; chroot /rootfs /usr/local/bin/atlantis version; chroot /rootfs /usr/local/bin/tofu version; \
+    ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=0.50.0
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="atlantis" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Atlantis ${APP_VERSION} on Red Hat's hardened git image, with OpenTofu" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="atlantis" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Atlantis ${APP_VERSION}, OpenTofu and Terraform plans in pull requests" \
+      description="Atlantis on Red Hat's hardened git image, with OpenTofu. No package manager, runs as any UID." \
+      io.k8s.display-name="Atlantis ${APP_VERSION}" \
+      io.openshift.tags="atlantis,opentofu,terraform,gitops" \
+      io.openshift.expose-services="4141:http"
+ENV HOME=/var/lib/atlantis PATH=/usr/local/bin:/usr/bin ATLANTIS_DATA_DIR=/var/lib/atlantis ATLANTIS_PORT=4141 ATLANTIS_DEFAULT_TF_DISTRIBUTION=opentofu LANG=C.UTF-8 TZ=UTC
+WORKDIR /var/lib/atlantis
+VOLUME /var/lib/atlantis
+EXPOSE 4141
+USER 65532
+ENTRYPOINT ["/usr/local/bin/atlantis"]
+CMD ["server"]

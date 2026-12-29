@@ -1,0 +1,8 @@
+name: pygeoapi
+version: "0.25.0"
+revision: 1
+base: registry.access.redhat.com/hi/python:3.13   # builder: python:3.13-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://pygeoapi.io
+license: MIT
+sha256: ff6700a092e6eb7bba8917227f04621d9d99d0ee7938b7a501fbddd31c13e6f0

@@ -1,0 +1,8 @@
+name: firefly-iii-fpm
+version: "6.7.25"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.firefly-iii.org
+license: AGPL-3.0-or-later
+sha256: 1735fe76032fb9899c95dea64ac742af6615d64e932ae494164e39d4de4360b7   # release

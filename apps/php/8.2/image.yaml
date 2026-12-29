@@ -1,0 +1,10 @@
+name: php
+version: "8.2.37"
+revision: 2
+sha256: aa378de49f461ec66f17e9f6ed6df755452744680fad67275df60e70b40c4263   # php-8.2.37.tar.xz (php.net)
+builder: quay.io/hummingbird-ci/hummingbird-builder:latest
+packages: built by hack/build-rpms.sh from rpm/ (Fedora's recipe, see rpm/ORIGIN)
+platforms: [linux/amd64]
+upstream: https://www.php.net
+license: PHP-3.01
+support: security fixes until 2026-12-31 (end of life)

@@ -1,0 +1,8 @@
+name: kimai-fpm
+version: "2.78.0"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.kimai.org
+license: AGPL-3.0-or-later
+sha256: 4fd58eaeb7fca0684121758217546fe776bc6eac79845753b2d9ae8c323d9d3f   # GitHub tag archive; dependencies from its composer.lock

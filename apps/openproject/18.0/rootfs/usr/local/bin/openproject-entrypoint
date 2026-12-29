@@ -1,0 +1,13 @@
+#!/bin/bash
+# The image is read-only: Rails' tmp and log folders link into /tmp. Create them and a private TMPDIR (Ruby refuses a
+# world-writable /tmp without the sticky bit, which is what a Kubernetes emptyDir is), preload jemalloc (less memory
+# for Ruby) unless USE_JEMALLOC=false, then run the command: ./docker/prod/web (default), ./docker/prod/worker,
+# ./docker/prod/seeder (database migrate + seed), or any other.
+set -e
+mkdir -p -m 0700 "${TMPDIR:-/tmp/ruby-tmp}"
+mkdir -p /tmp/openproject/cache /tmp/openproject/pids /tmp/openproject/sockets /tmp/openproject-log /tmp/op_uploaded_files
+if [ "${USE_JEMALLOC:-true}" = "true" ] && [ -f /usr/lib64/libjemalloc.so.2 ]; then export LD_PRELOAD=/usr/lib64/libjemalloc.so.2; fi
+for v in SECRET_KEY_BASE DATABASE_URL OPENPROJECT_SEED__ADMIN__USER__PASSWORD; do
+  f="${v}_FILE"; if [ -n "${!f:-}" ]; then export "$v=$(cat "${!f}")"; fi
+done
+exec "$@"

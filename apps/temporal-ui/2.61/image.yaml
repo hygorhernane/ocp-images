@@ -1,0 +1,8 @@
+name: temporal-ui
+version: "2.61.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # builder: hi/core-runtime:2.43-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/temporalio/ui-server
+license: MIT
+sha256: 4d424a8cc3818bfbd407e75ad01d27567de4948e212463be05b7aa81dbfc593f   # amd64; arm64 in the Containerfile

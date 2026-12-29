@@ -1,0 +1,70 @@
+# moodle-fpm: Moodle 5.3 on our hardened php-fpm 8.4 (Moodle's production PHP for 5.3; no shell, no package manager). Serves FastCGI on port 9000; the generic nginx image is the web front.
+# Code is read-only in the image; uploads and caches go to /var/moodledata (a volume in Kubernetes).
+ARG BASE_IMAGE=quay.io/hygorhernane/php-fpm:8.4.29
+ARG BUILDER_IMAGE=quay.io/hummingbird-ci/hummingbird-builder:latest
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG APP_VERSION
+ARG APP_SHA256
+RUN microdnf -y install tar gzip && microdnf clean all
+WORKDIR /src
+RUN set -eux; \
+    test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; exit 1; }; \
+    branch=$(echo "${APP_VERSION}" | awk -F. '{printf "stable%d%02d", $1, $2}'); \
+    curl -fsSL -o moodle.tgz "https://download.moodle.org/download.php/direct/${branch}/moodle-${APP_VERSION}.tgz"; \
+    echo "${APP_SHA256}  moodle.tgz" | sha256sum -c -; \
+    tar -xzf moodle.tgz; rm moodle.tgz; \
+    cd moodle; rm -rf .github .grunt .jest .esbuild .upgradenotes Gruntfile.js jest.config.js tsconfig*.json \
+       package.json npm-shrinkwrap.json phpunit.xml.dist phpcs.xml.dist; \
+    chmod -R u=rwX,g=rX,o=rX /src/moodle; \
+    install -d -m 2775 /out/var/moodledata
+COPY config.php /src/moodle/config.php
+ARG COMPOSER_VERSION=2.11.4
+ARG COMPOSER_SHA256=564e8ef1c09f08d3e3244b652e61379ee5153a8ea014debce0490ac9f81ec8de
+RUN curl -fsSL -o /src/composer.phar "https://getcomposer.org/download/${COMPOSER_VERSION}/composer.phar" && \
+    echo "${COMPOSER_SHA256}  /src/composer.phar" | sha256sum -c -
+
+# Moodle's third-party PHP libraries (vendor/): the release does not ship them; Composer installs them from Moodle's
+# own composer.lock (each download checked against the lock). Composer needs a shell, so this runs in Red Hat's
+# Hummingbird builder with the same PHP packages as the final image (the "rpms" build context).
+FROM ${BUILDER_IMAGE} AS deps
+USER 0
+COPY --from=rpms *.rpm /rpms/
+RUN set -eux; ls /rpms/php-cli-*.rpm >/dev/null; \
+    dnf -y install --setopt=install_weak_deps=0 unzip libzip /rpms/php-cli-*.rpm /rpms/php-common-*.rpm \
+      /rpms/php-mbstring-*.rpm /rpms/php-xml-*.rpm /rpms/php-intl-*.rpm /rpms/php-gd-*.rpm /rpms/php-sodium-*.rpm \
+      /rpms/php-process-*.rpm /rpms/php-pdo-*.rpm /rpms/php-soap-*.rpm && dnf clean all
+COPY --from=fetch /src/moodle/ /src/moodle/
+COPY --from=fetch /src/composer.phar /usr/local/bin/composer
+RUN set -eux; chmod 0755 /usr/local/bin/composer; cd /src/moodle; \
+    COMPOSER_HOME=/tmp/composer COMPOSER_ALLOW_SUPERUSER=1 \
+      php /usr/local/bin/composer install --no-dev --classmap-authoritative --no-interaction --no-progress \
+        --ignore-platform-req=ext-zip; \
+    # (zip is built from PECL in the php image, not in this builder; the final image has it)
+    test -f vendor/composer/installed.json; rm -rf /tmp/composer; \
+    chmod -R u=rwX,g=rX,o=rX vendor
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=4
+COPY --from=deps --chown=0:0 /src/moodle/ /var/www/html/
+COPY rootfs/ /
+# Data folder: owned by group 0 and group-writable, so any OpenShift UID can write to it. (The base has no shell,
+# so the folder is made in the fetch stage and copied in.)
+COPY --from=fetch --chown=65532:0 /out/var/ /var/
+USER 65532
+
+LABEL org.opencontainers.image.title="moodle-fpm" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Moodle ${APP_VERSION} (PHP-FPM) for OpenShift and Kubernetes" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="moodle-fpm" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Moodle ${APP_VERSION}" \
+      description="Moodle ${APP_VERSION} on hardened PHP-FPM 8.4 (no shell, no package manager). Configured by environment variables." \
+      io.k8s.display-name="Moodle ${APP_VERSION} (PHP-FPM)" \
+      io.openshift.expose-services="9000:fastcgi" \
+      io.openshift.tags="moodle,lms,php"
+
+VOLUME /var/moodledata

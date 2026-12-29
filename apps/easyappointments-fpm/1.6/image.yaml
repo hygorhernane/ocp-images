@@ -1,0 +1,8 @@
+name: easyappointments-fpm
+version: "1.6.1"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://easyappointments.org
+license: GPL-3.0-only
+sha256: 1671014c371519fa26e0a0a0dbdaa31047f5dda3156329faaea0662f095042f2   # release

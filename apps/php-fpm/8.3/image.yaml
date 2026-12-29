@@ -1,0 +1,9 @@
+name: php-fpm
+version: "8.3.38"
+revision: 2
+base: quay.io/hygorhernane/php:8.3.38   # our php image (apps/php/8.3)
+rpms: php-8.3   # php-fpm package from the same set (hack/build-rpms.sh apps/php/8.3)
+platforms: [linux/amd64]
+upstream: https://www.php.net
+license: PHP-3.01
+support: security fixes until 2027-12-31

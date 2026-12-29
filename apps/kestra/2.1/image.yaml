@@ -1,0 +1,8 @@
+name: kestra
+version: "2.1.3"
+revision: 1
+base: registry.access.redhat.com/hi/openjdk:25-runtime   # builder: openjdk:25-runtime-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://kestra.io
+license: Apache-2.0
+sha256: e7426bf2072715e1f6671fc1935db1b2c52674feca772e9e6b2336b17cf2167c

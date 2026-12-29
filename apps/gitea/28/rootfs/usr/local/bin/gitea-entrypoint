@@ -1,0 +1,14 @@
+#!/bin/bash
+# Prepares /var/lib/gitea and the config, then runs gitea. Works with any UID (OpenShift restricted-v2).
+set -euo pipefail
+ini=${GITEA_APP_INI:-/var/lib/gitea/custom/conf/app.ini}
+mkdir -p "$(dirname "$ini")" /var/lib/gitea/{data,git/repositories,git/lfs,home} /tmp/gitea
+[ -f "$ini" ] || cp /etc/gitea/app.ini "$ini"
+# Gitea refuses to start unless RUN_USER is the user it runs as; with a random UID that is the UID's name or number.
+export USER=${USER:-$(id -un 2>/dev/null || id -u)}
+export GITEA__DEFAULT__RUN_USER=$USER
+gitea config edit-ini --in-place --apply-env --config "$ini"
+case "${1:-}" in
+  web|admin|doctor|migrate|dump|restore-repo|manager|hook|serv|keys|config|"") exec gitea "$@" --config "$ini" ;;
+  *) exec "$@" ;;
+esac

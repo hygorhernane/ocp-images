@@ -1,0 +1,40 @@
+# HedgeDoc 1.12.3: Markdown notes that several people write together, on Red Hat's hardened Node.js 24.
+# The project's own release (SHA-256 pinned) with the packages of its lock file. No shell, no package manager. Runs
+# as any UID with a read-only root; uploaded pictures in /var/lib/hedgedoc.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/nodejs:24
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/nodejs:24-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=1.12.3
+ARG APP_SHA256=58b91922938b52042ce1bdfec83121e02e577b141638f40f8eae8a081f38049b
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip findutils git-core gcc-c++ make python3 && dnf clean all
+RUN set -eux; mkdir -p /rootfs/opt /rootfs/var/lib/hedgedoc/uploads; cd /tmp; \
+    curl -fsSL -o h.tgz "https://github.com/hedgedoc/hedgedoc/releases/download/${APP_VERSION}/hedgedoc-${APP_VERSION}.tar.gz"; echo "$APP_SHA256  h.tgz" | sha256sum -c -; \
+    tar -xzf h.tgz -C /rootfs/opt; cd /rootfs/opt/hedgedoc; YARN_CACHE_FOLDER=/tmp/yarn node .yarn/releases/yarn-*.cjs workspaces focus --production; \
+    rm -rf .yarn test docs public/uploads; find public/build -name '*.map' -delete; ln -s /var/lib/hedgedoc/uploads public/uploads; \
+    chgrp -R 0 /rootfs/var/lib/hedgedoc; chmod -R 0775 /rootfs/var/lib/hedgedoc; chmod -R a+rX,go-w /rootfs/opt
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=1.12.3
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="hedgedoc" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="HedgeDoc ${APP_VERSION} on Red Hat's hardened Node.js 24, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="hedgedoc" version="${APP_VERSION}" release="${REVISION}" \
+      summary="HedgeDoc ${APP_VERSION}, notes that several people write together" \
+      description="HedgeDoc on Red Hat's hardened Node.js 24. No package manager, runs as any UID." \
+      io.k8s.display-name="HedgeDoc ${APP_VERSION}" \
+      io.openshift.tags="hedgedoc,markdown,collaboration,notes" \
+      io.openshift.expose-services="3000:http"
+ENV NODE_ENV=production HOME=/tmp TZ=UTC CMD_HOST=0.0.0.0 CMD_PORT=3000 CMD_IMAGE_UPLOAD_TYPE=filesystem CMD_CONFIG_FILE=/etc/hedgedoc/config.json CMD_TMP_PATH=/tmp
+WORKDIR /opt/hedgedoc
+VOLUME /var/lib/hedgedoc
+EXPOSE 3000
+USER 65532
+ENTRYPOINT []
+CMD ["node", "app.js"]

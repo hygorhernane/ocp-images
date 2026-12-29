@@ -1,0 +1,8 @@
+name: snipeit-fpm
+version: "8.8.7"
+revision: 3
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/grokability/snipe-it/releases
+license: AGPL-3.0-only
+sha256: ea9c72932a6ba331acb35368c9c03f047e5b0434eea1f695fe8ea489a8472df4   # GitHub tag archive; dependencies from its composer.lock

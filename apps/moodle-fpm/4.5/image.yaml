@@ -1,0 +1,10 @@
+name: moodle-fpm
+version: "4.5.17"
+revision: 2
+base: quay.io/hygorhernane/php-fpm:8.3.38
+php: "8.1 to 8.3 (Moodle's PHP policy for 4.5 LTS); 8.3 has security fixes until 2027-12-31"
+platforms: [linux/amd64]
+upstream: https://download.moodle.org/releases/supported/
+license: GPL-3.0-or-later
+sha256: 85a44266f01a8b3ad23dc4679682c45d1e1e4cc4817d529ebd6eaa76507934b3   # SHA2-256 published by download.moodle.org
+support: Moodle 4.5 LTS (security support until October 2027, per Moodle's release calendar)

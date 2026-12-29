@@ -1,0 +1,1 @@
+{"$schema": "https://www.krakend.io/schema/v3.0/krakend.json", "version": 4, "name": "gateway", "port": 8080, "timeout": "3s", "endpoints": []}

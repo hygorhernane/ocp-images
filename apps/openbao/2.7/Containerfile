@@ -1,0 +1,47 @@
+# OpenBao 2.7.4: secrets manager (open-source fork of Vault).
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /openbao/data.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=2.7.4
+ARG SHA256_AMD64=07da74902ea02b35acf06dd5e446e02fd8dd982f82ca06a0ae6c4e27a38d0cd4
+ARG SHA256_ARM64=983ce6e4c9bc431d2f8767f72286bb4989859c3526ecc30c529d2c36a7c098b8
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/openbao; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/openbao/openbao/releases/download/v${APP_VERSION}/openbao_${APP_VERSION}_linux_amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/openbao/openbao/releases/download/v${APP_VERSION}/openbao_${APP_VERSION}_linux_arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/bao" /rootfs/usr/local/bin/bao; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/openbao/ \;; \
+    mkdir -p /rootfs/openbao/data; chmod 0775 /rootfs/openbao/data
+COPY rootfs/ /rootfs/
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=2.7.4
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="openbao" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="OpenBao ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MPL-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="openbao" version="${APP_VERSION}" release="${REVISION}" \
+      summary="OpenBao ${APP_VERSION}, secrets manager (open-source fork of Vault)" \
+      description="The OpenBao release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="OpenBao ${APP_VERSION}" \
+      io.openshift.tags="openbao,vault,secrets" \
+      io.openshift.expose-services="8200:http,8201:cluster"
+ENV BAO_ADDR=http://127.0.0.1:8200 BAO_CLUSTER_ADDR=http://127.0.0.1:8201 BAO_API_ADDR=http://127.0.0.1:8200 BAO_RAFT_NODE_ID=openbao-0 HOME=/tmp TZ=UTC
+VOLUME /openbao/data
+EXPOSE 8200 8201
+USER 65532
+ENTRYPOINT ["/usr/local/bin/bao"]
+CMD ["server", "-config=/etc/openbao/openbao.hcl"]

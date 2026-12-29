@@ -1,0 +1,57 @@
+# Vaultwarden 1.38.0: password manager for teams that works with the Bitwarden programs.
+# Built from the project's source with its lock file, plus its web page (web vault 2026.11.5); both SHA-256 pinned. On
+# Red Hat's hardened C runtime with only the two database clients added. No shell, no package manager. Runs as any
+# UID with a read-only root; data in /data.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/rust:latest-builder
+ARG FS_BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS build
+ARG APP_VERSION=1.38.0
+ARG APP_SHA256=0a619473e7b66bad9e8c6005a55591a2cd99de21b88fe586b60dd473e46b8c92
+ARG WEB_VERSION=2026.11.5
+ARG WEB_SHA256=fe02e89015cc97632db06f9f785c189dc421f021f4cbfc9749ef0162ca52c99d
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip findutils gcc make perl-interpreter libpq-devel mariadb-connector-c-devel && dnf clean all
+RUN set -eux; mkdir -p /src /out/opt/vaultwarden /out/usr/local/bin; cd /src; \
+    curl -fsSL -o /tmp/v.tgz "https://github.com/dani-garcia/vaultwarden/archive/refs/tags/${APP_VERSION}.tar.gz"; echo "$APP_SHA256  /tmp/v.tgz" | sha256sum -c -; tar -xzf /tmp/v.tgz --strip-components=1; \
+    curl -fsSL -o /tmp/w.tgz "https://github.com/dani-garcia/bw_web_builds/releases/download/v${WEB_VERSION}/bw_web_v${WEB_VERSION}.tar.gz"; echo "$WEB_SHA256  /tmp/w.tgz" | sha256sum -c -; tar -xzf /tmp/w.tgz -C /out/opt/vaultwarden; \
+    rm -f rust-toolchain.toml; VW_VERSION="$APP_VERSION" CARGO_HOME=/tmp/cargo CARGO_TARGET_DIR=/tmp/target cargo build --locked --release --features sqlite,postgresql,mysql; \
+    install -m 0755 /tmp/target/release/vaultwarden /out/usr/local/bin/vaultwarden; rm -rf /tmp/target /tmp/cargo; find /out -name '*.map' -delete; chmod -R a+rX,go-w /out
+
+FROM ${FS_BUILDER_IMAGE} AS builder
+USER 0
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install libpq mariadb-connector-c libgcc; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf; \
+    for p in bash coreutils coreutils-single coreutils-common grep sed findutils gnulib-l10n; do \
+      ! rpm --root /rootfs -q "$p" >/dev/null 2>&1 || rpm --root /rootfs -e --nodeps --noscripts "$p"; \
+    done; mkdir -p /rootfs/data; chgrp 0 /rootfs/data; chmod 0775 /rootfs/data
+COPY --from=build /out/ /rootfs/
+RUN set -eux; ! find /rootfs \( -path '*/bin/sh' -o -path '*/bin/bash' -o -path '*/bin/dnf*' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=1.38.0
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="vaultwarden" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Vaultwarden ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="vaultwarden" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Vaultwarden ${APP_VERSION}, password manager for teams" \
+      description="Vaultwarden built from source, on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Vaultwarden ${APP_VERSION}" \
+      io.openshift.tags="vaultwarden,passwords,security" \
+      io.openshift.expose-services="8080:http"
+ENV HOME=/tmp TZ=UTC ROCKET_PROFILE=release ROCKET_ADDRESS=0.0.0.0 ROCKET_PORT=8080 DATA_FOLDER=/data WEB_VAULT_FOLDER=/opt/vaultwarden/web-vault TMP_FOLDER=/data/tmp
+VOLUME /data
+EXPOSE 8080
+USER 65532
+ENTRYPOINT ["/usr/local/bin/vaultwarden"]

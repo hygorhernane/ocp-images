@@ -1,0 +1,8 @@
+name: pgadmin4
+version: "9.20"
+revision: 1
+base: registry.access.redhat.com/hi/python:3.13   # builder: 3.13-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.pgadmin.org
+license: PostgreSQL
+sha256: 86a5f4646af424c4e5d05e32afeb3b9673bce58bd8b565157707ff53d693f3e7

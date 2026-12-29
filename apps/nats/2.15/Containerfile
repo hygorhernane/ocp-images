@@ -1,0 +1,40 @@
+# NATS messaging server with JetStream 2.15.4: the upstream release binary (SHA-256 pinned per architecture, from the GitHub release)
+# on UBI 10 minimal. Any UID, data in /data.
+ARG BASE_IMAGE=registry.access.redhat.com/ubi10/ubi-minimal:latest
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG TARGETARCH=amd64
+ARG APP_VERSION=2.15.4
+ARG SHA256_amd64=f18e89a0646174fef4eae3ba9f6e8bec96f277657f089f1c2e6b51d3f37b9d85
+ARG SHA256_arm64=8ce448e40add804c5ed7be3fffe6d0e821d62afe4206c3241dad5c1266434d93
+RUN microdnf -y install tar gzip && microdnf clean all
+WORKDIR /out
+RUN set -eux; sum=$(eval echo "\$SHA256_${TARGETARCH}"); \
+    curl -fsSLo app.tgz "https://github.com/nats-io/nats-server/releases/download/v${APP_VERSION}/nats-server-v${APP_VERSION}-linux-${TARGETARCH}.tar.gz"; \
+    echo "$sum  app.tgz" | sha256sum -c -; \
+    tar -xzf app.tgz --strip-components=1 "nats-server-v${APP_VERSION}-linux-${TARGETARCH}/nats-server"; rm app.tgz; chmod 0755 nats-server
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=2.15.4
+ARG REVISION=2
+COPY --from=fetch /out/ /usr/local/bin/
+USER 0
+RUN install -d -m 2775 -o 1001 -g 0 /data
+USER 1001
+LABEL org.opencontainers.image.title="nats" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="NATS messaging server with JetStream ${APP_VERSION} on UBI 10, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="nats" version="${APP_VERSION}" release="${REVISION}" \
+      summary="NATS messaging server with JetStream ${APP_VERSION}" \
+      description="NATS messaging server with JetStream ${APP_VERSION}, upstream release binary on UBI 10 minimal. Any UID." \
+      io.k8s.display-name="nats ${APP_VERSION}" \
+      io.openshift.expose-services="4222:nats" \
+      io.openshift.tags="nats,messaging,jetstream"
+ENV HOME=/tmp
+VOLUME /data
+EXPOSE 4222 6222 8222
+ENTRYPOINT ["/usr/local/bin/nats-server"]
+CMD ["--jetstream", "--store_dir", "/data", "--http_port", "8222"]

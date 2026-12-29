@@ -1,0 +1,9 @@
+name: influxdb
+version: "2.10.3"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://docs.influxdata.com/influxdb/v2/
+license: MIT
+sha256_amd64: 23fad842c73629871a706b73a2641e5025d10f48b31a5330137beb055953105c   # the project's own checksum list
+sha256_arm64: cd9cf675e0465771038b1bb4ca392777b5b46c0a179904a02dca6efa7e70de44

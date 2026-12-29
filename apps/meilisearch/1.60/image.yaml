@@ -1,0 +1,9 @@
+name: meilisearch
+version: "1.60.2"
+revision: 1
+base: registry.access.redhat.com/hi/core-runtime:2.43   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.meilisearch.com
+license: MIT
+sha256_amd64: 81c44a22db2181fe85df5374ebf3869dc48fc2d04783fae3d170b25d1fab9f0d   # GitHub release asset digest
+sha256_arm64: 4a0ee80921333870ec1fee190da86f365b6495a67f25c3842a04eca5569ec234

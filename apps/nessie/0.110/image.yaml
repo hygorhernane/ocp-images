@@ -1,0 +1,8 @@
+name: nessie
+version: "0.110.2"
+revision: 1
+base: registry.access.redhat.com/hi/openjdk:21-runtime   # builder: openjdk:21-runtime-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://projectnessie.org
+license: Apache-2.0
+sha256: 58ece2b07c18befe905d8e5b64e40341cf6ad9e4e4f3c16aec904e2e8a663917

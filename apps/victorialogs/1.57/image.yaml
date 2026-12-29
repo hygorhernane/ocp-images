@@ -1,0 +1,9 @@
+name: victorialogs
+version: "1.57.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://docs.victoriametrics.com/victorialogs/
+license: Apache-2.0
+sha256_amd64: f4f6b09eb65ce29570ab80db615c324192069be4eeed80f5db5077bd9ac4273c   # the project's own checksum list
+sha256_arm64: 896d1f0a13f9c40563e947548b113b842cc9d50e1280478cf85404ff7a02fb9b

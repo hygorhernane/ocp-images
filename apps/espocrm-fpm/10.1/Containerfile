@@ -1,0 +1,44 @@
+# espocrm-fpm: EspoCRM (customer relationship management: contacts, cases, meetings, mail) on our hardened php-fpm 8.5
+# (Red Hat Hardened Images: no shell, no package manager). Serves FastCGI on port 9000; the generic nginx image is the
+# web front (nginx-site.conf). The code is read-only; data in /var/espocrm (a volume).
+ARG BASE_IMAGE=quay.io/hygorhernane/php-fpm:8.5.14
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG APP_VERSION
+ARG APP_SHA256
+RUN microdnf -y install tar gzip unzip findutils && microdnf clean all
+RUN set -eux; \
+    test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; exit 1; }; \
+    curl -fsSL -o /tmp/app.dl "https://github.com/espocrm/espocrm/releases/download/${APP_VERSION}/EspoCRM-${APP_VERSION}.zip"; echo "${APP_SHA256}  /tmp/app.dl" | sha256sum -c -; \
+    mkdir -p /src/app /out/usr/share/espocrm /out/var; cd /src/app; \
+    unzip -q /tmp/app.dl -d /tmp/x; cp -r /tmp/x/EspoCRM-${APP_VERSION}/. .; mkdir -p /out/usr/share/espocrm/client; mv data custom /out/usr/share/espocrm/; mv client/custom /out/usr/share/espocrm/client/custom; \
+    rm -rf public/install .htaccess web.config; ln -s /tmp/espocrm-install.php install/config.php; ln -s /var/espocrm/data data; ln -s /var/espocrm/custom custom; ln -s /var/espocrm/client/custom client/custom; \
+    install -d -m 2775 /out/var/espocrm; chmod -R u=rwX,g=rX,o=rX /src/app /out/usr/share/espocrm
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=1
+COPY --from=fetch --chown=0:0 /src/app/ /var/www/html/
+COPY --from=fetch --chown=0:0 /out/usr/share/espocrm/ /usr/share/espocrm/
+COPY rootfs/ /
+# The base has no shell: the data folder is made in the build stage and copied in (group 0, group-writable).
+COPY --from=fetch --chown=65532:0 /out/var/ /var/
+USER 65532
+
+LABEL org.opencontainers.image.title="espocrm-fpm" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="EspoCRM ${APP_VERSION} (PHP-FPM) for OpenShift and Kubernetes" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="espocrm-fpm" version="${APP_VERSION}" release="${REVISION}" \
+      summary="EspoCRM ${APP_VERSION}, customer relationship management: contacts, cases, meetings, mail" \
+      description="EspoCRM ${APP_VERSION} on hardened PHP-FPM 8.5 (no shell, no package manager). Code read-only; data in /var/espocrm." \
+      io.k8s.display-name="EspoCRM ${APP_VERSION} (PHP-FPM)" \
+      io.openshift.expose-services="9000:fastcgi" \
+      io.openshift.tags="espocrm,crm,php"
+
+ENV ESPOCRM_DATABASE_PLATFORM=Mysql ESPOCRM_LANGUAGE=en_US
+VOLUME /var/espocrm
+ENTRYPOINT ["/usr/local/bin/espocrm-entrypoint"]
+CMD ["/usr/sbin/php-fpm", "--nodaemonize", "--fpm-config", "/etc/php-fpm.conf"]

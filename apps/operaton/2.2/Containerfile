@@ -1,0 +1,47 @@
+# Operaton 2.2.3: runs business processes drawn as diagrams (BPMN), with task lists and forms.
+# The project's own release (SHA-256 pinned) on Red Hat's hardened OpenJDK 21. No shell, no package manager. Runs
+# as any UID with a read-only root; data in /var/lib/operaton.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=2.2.3
+ARG APP_SHA256=3051bec50931c2fe76f3be1aaabf62af8ef66dbb7f02772db056f0b945af7364
+ARG PG_VERSION=42.7.15
+ARG PG_SHA256=9776fca62dfc84f312d5c1aff9791f6f3cf56d518a8eca4a3a8dca7a95ef8881
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://github.com/operaton/operaton/releases/download/v${APP_VERSION}/operaton-bpm-tomcat-${APP_VERSION}.tar.gz"; echo "$APP_SHA256  app.dl" | sha256sum -c -; \
+    mkdir x; tar -xzf app.dl -C x; mv x/server/apache-tomcat-* /rootfs/opt/operaton; cd /rootfs/opt/operaton; rm -rf webapps/docs webapps/examples webapps/host-manager webapps/manager webapps/operaton-invoice webapps/operaton-welcome webapps/ROOT logs work temp bin/*.bat bin/*.exe; \
+    curl -fsSL -o lib/postgresql.jar "https://repo1.maven.org/maven2/org/postgresql/postgresql/${PG_VERSION}/postgresql-${PG_VERSION}.jar"; echo "$PG_SHA256  lib/postgresql.jar" | sha256sum -c -; \
+    mkdir -p webapps/ROOT; echo '<meta http-equiv="refresh" content="0; url=operaton/">' > webapps/ROOT/index.html; ln -s /tmp logs; ln -s /tmp work; ln -s /tmp temp; \
+    sed -i -e 's#driverClassName="org.h2.Driver"#driverClassName="${DB_DRIVER}"#' -e 's#url="jdbc:h2:[^"]*"#url="${DB_URL}"#' -e 's#username="sa"#username="${DB_USERNAME}"#' -e 's#password="sa"#password="${DB_PASSWORD}"#' conf/server.xml; \
+    sed -i '/<Valve className="org.apache.catalina.valves.AccessLogValve"/,/\/>/d' conf/server.xml; grep -c 'DB_URL' conf/server.xml; \
+    printf 'handlers = java.util.logging.ConsoleHandler\n.handlers = java.util.logging.ConsoleHandler\njava.util.logging.ConsoleHandler.level = INFO\njava.util.logging.ConsoleHandler.formatter = org.apache.juli.OneLineFormatter\n' > conf/logging.properties; \
+    echo 'org.apache.tomcat.util.digester.PROPERTY_SOURCE=org.apache.tomcat.util.digester.EnvironmentPropertySource' >> conf/catalina.properties; chmod -R a+rX,go-w /rootfs/opt/operaton; cd /tmp; \
+    mkdir -p /rootfs/var/lib/operaton; chgrp 0 /rootfs/var/lib/operaton; chmod 0775 /rootfs/var/lib/operaton
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=2.2.3
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="operaton" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Operaton ${APP_VERSION} on Red Hat's hardened OpenJDK 21, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="operaton" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Operaton ${APP_VERSION}, runs business processes drawn as diagrams (BPMN), with task lists and forms" \
+      description="Operaton on Red Hat's hardened OpenJDK 21. No package manager, runs as any UID." \
+      io.k8s.display-name="Operaton ${APP_VERSION}" \
+      io.openshift.tags="operaton,bpmn,workflow,processes" \
+      io.openshift.expose-services="8080:http"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC DB_DRIVER=org.h2.Driver DB_URL="jdbc:h2:/var/lib/operaton/process-engine;TRACE_LEVEL_FILE=0;DB_CLOSE_ON_EXIT=FALSE" DB_USERNAME=sa DB_PASSWORD=sa
+WORKDIR /opt/operaton
+VOLUME /var/lib/operaton
+EXPOSE 8080
+USER 65532
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=70", "-Djava.awt.headless=true", "-Djava.util.logging.config.file=/opt/operaton/conf/logging.properties", "-Djava.util.logging.manager=org.apache.juli.ClassLoaderLogManager", "-Dcatalina.home=/opt/operaton", "-Dcatalina.base=/opt/operaton", "-Djava.io.tmpdir=/tmp", "-cp", "/opt/operaton/bin/bootstrap.jar:/opt/operaton/bin/tomcat-juli.jar", "org.apache.catalina.startup.Bootstrap"]
+CMD ["start"]

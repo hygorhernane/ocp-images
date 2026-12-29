@@ -1,0 +1,8 @@
+name: cyberchef
+version: "11.7.0"
+revision: 1
+base: quay.io/hygorhernane/nginx:1.26
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/gchq/CyberChef
+license: Apache-2.0
+sha256: 8860c4eea8b35e6a1d2ab1ad34a207494787fdce4141f7b60b8b3837fb3a7acd

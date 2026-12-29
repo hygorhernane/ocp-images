@@ -1,0 +1,9 @@
+name: woodpecker-server
+version: "3.21.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://woodpecker-ci.org
+license: Apache-2.0
+sha256_amd64: ccb5575e4933b50c5a536ab87d781f5288f027c59bc7940cc7663c5fec27a530   # the project's own checksum list
+sha256_arm64: 0d3add744adc472b69b6ba09324a2d8ecadb1dd124d755aabfe509c60ee086a4

@@ -1,0 +1,45 @@
+# Memos 26.11.3: quick notes, self-hosted.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /var/opt/memos.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=26.11.3
+ARG SHA256_AMD64=971f68a2ecd5ab97a42d058deec8b2e91a52eb43de7d3128b16b7b04fa5b5590
+ARG SHA256_ARM64=96a31f7a22a30b2a1164b3242467fdc1c2f21b0342599b5337b91729a04793e1
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/memos; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/usememos/memos/releases/download/${APP_VERSION}/memos_${APP_VERSION}_linux_amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/usememos/memos/releases/download/${APP_VERSION}/memos_${APP_VERSION}_linux_arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/memos" /rootfs/usr/local/bin/memos; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/memos/ \;; \
+    mkdir -p /rootfs/var/opt/memos; chmod 0775 /rootfs/var/opt/memos
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=26.11.3
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="memos" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Memos ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="memos" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Memos ${APP_VERSION}, quick notes, self-hosted" \
+      description="The Memos release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Memos ${APP_VERSION}" \
+      io.openshift.tags="memos,notes" \
+      io.openshift.expose-services="5230:http"
+ENV MEMOS_PORT=5230 MEMOS_DATA=/var/opt/memos HOME=/tmp TZ=UTC
+VOLUME /var/opt/memos
+EXPOSE 5230
+USER 65532
+ENTRYPOINT ["/usr/local/bin/memos"]

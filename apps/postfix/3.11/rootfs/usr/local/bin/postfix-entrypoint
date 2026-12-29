@@ -1,0 +1,58 @@
+#!/bin/sh
+# Postfix as any UID. Settings:
+#   POSTFIX_MYHOSTNAME       host name in greetings            (default: the pod's host name)
+#   POSTFIX_MYNETWORKS       who may relay through it          (default: 127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16)
+#   POSTFIX_RELAYHOST        smarthost, e.g. [smtp.example.com]:587 (default: deliver directly)
+#   POSTFIX_RELAY_USER / POSTFIX_RELAY_PASSWORD[_FILE]  login to the smarthost
+#   POSTFIX_EXTRA            more main.cf lines, separated by ";"
+set -eu
+uid=$(id -u); gid=$(id -g)
+# Postfix runs as its mail_owner, "postfix". Map whatever UID the platform gives to that name (first in the file,
+# ahead of any entry the runtime added for the UID); the root filesystem may be read-only, so the file is in /tmp.
+if [ "$(id -un 2>/dev/null)" != postfix ]; then
+  mkdir -p /tmp/nss
+  { echo "postfix:x:$uid:1001:Postfix:/var/spool/postfix:/sbin/nologin"
+    grep -v -e '^postfix:' -e "^[^:]*:[^:]*:$uid:" /etc/passwd; } > /tmp/nss/passwd
+  export NSS_WRAPPER_PASSWD=/tmp/nss/passwd NSS_WRAPPER_GROUP=/etc/group
+  nss=libnss_wrapper.so
+fi
+if [ -n "${POSTFIX_RELAY_PASSWORD_FILE:-}" ]; then POSTFIX_RELAY_PASSWORD=$(cat "$POSTFIX_RELAY_PASSWORD_FILE"); fi
+conf=/tmp/postfix; mkdir -p "$conf"
+cp /etc/postfix/master.cf.dist "$conf/master.cf"
+sed -i 's/^smtp\( *\)inet\(.*\)smtpd$/2525\1inet\2smtpd/' "$conf/master.cf"
+cat > "$conf/main.cf" <<CF
+compatibility_level = 3.11
+mail_owner = postfix
+setgid_group = postdrop
+import_environment = MAIL_CONFIG MAIL_DEBUG MAIL_LOGTAG TZ LANG=C NSS_WRAPPER_PASSWD NSS_WRAPPER_GROUP LD_PRELOAD POSTFIX_SINGLE_UID_GID
+myhostname = ${POSTFIX_MYHOSTNAME:-$(cat /proc/sys/kernel/hostname)}
+mynetworks = ${POSTFIX_MYNETWORKS:-127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16}
+inet_interfaces = all
+inet_protocols = ipv4
+mydestination =
+relayhost = ${POSTFIX_RELAYHOST:-}
+# also the resolver's search list, so Kubernetes service short names work
+smtp_host_lookup = dns, native
+queue_directory = /var/spool/postfix
+data_directory = /var/spool/postfix/data
+meta_directory = /etc/postfix
+shlib_directory = no
+maillog_file = /dev/stdout
+smtputf8_enable = no
+smtp_tls_security_level = may
+smtp_tls_CAfile = /etc/pki/tls/certs/ca-bundle.crt
+CF
+if [ -n "${POSTFIX_RELAY_USER:-}" ]; then
+  echo "${POSTFIX_RELAYHOST} ${POSTFIX_RELAY_USER}:${POSTFIX_RELAY_PASSWORD:-}" > "$conf/sasl_passwd"
+  postmap "$conf/sasl_passwd"
+  printf 'smtp_sasl_auth_enable = yes\nsmtp_sasl_password_maps = lmdb:%s/sasl_passwd\nsmtp_sasl_security_options = noanonymous\n' "$conf" >> "$conf/main.cf"
+fi
+echo "${POSTFIX_EXTRA:-}" | tr ';' '\n' >> "$conf/main.cf"
+# Queue folders, owned by the running user (any UID).
+for d in active bounce corrupt defer deferred flush hold incoming private saved trace maildrop public pid data; do
+  mkdir -p "/var/spool/postfix/$d"; done
+chmod 0700 /var/spool/postfix/* 2>/dev/null || true; chmod 0755 /var/spool/postfix/pid
+mkdir -p /var/spool/postfix/data; chmod 0700 /var/spool/postfix/data
+# Only Postfix gets the single-UID library (see src/postfix-single-uid.c); import_environment passes it on.
+export LD_PRELOAD="${nss:-} /usr/lib64/postfix-single-uid.so" POSTFIX_SINGLE_UID_GID=1001
+exec /usr/sbin/postfix start-fg

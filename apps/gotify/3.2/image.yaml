@@ -1,0 +1,9 @@
+name: gotify
+version: "3.2.0"
+revision: 1
+base: registry.access.redhat.com/hi/core-runtime:2.43   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://gotify.net
+license: MIT
+sha256_amd64: fc2d43dd405df179df2b1d2dd1295a020777987193c3f4b368fc49db6452cda2   # GitHub release asset digest
+sha256_arm64: 953b76241fc1a8994eedb03418de5cd840683b7316a891e42d71651419263ad0

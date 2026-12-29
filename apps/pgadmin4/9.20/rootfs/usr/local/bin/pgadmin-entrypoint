@@ -1,0 +1,18 @@
+#!/opt/venv/bin/python
+"""Create pgAdmin's database at the first start (or update it), then run pgAdmin with gunicorn. Works with any UID."""
+import os, subprocess, sys
+
+os.umask(0o007)
+app = '/opt/venv/pgadmin4'; db = '/var/lib/pgadmin/pgadmin4.db'; env = dict(os.environ); first = not os.path.exists(db)
+if sys.argv[1:]: os.execvp(sys.argv[1], sys.argv[1:])
+if first and 'PGADMIN_CONFIG_CONFIG_DATABASE_URI' not in env:
+    f = env.get('PGADMIN_DEFAULT_PASSWORD_FILE'); pw = open(f).read().strip() if f else env.get('PGADMIN_DEFAULT_PASSWORD'); mail = env.get('PGADMIN_DEFAULT_EMAIL')
+    if not (pw and mail): sys.exit('PGADMIN_DEFAULT_EMAIL and PGADMIN_DEFAULT_PASSWORD (or PGADMIN_DEFAULT_PASSWORD_FILE) are required at the first start')
+    env.update(PGADMIN_SETUP_EMAIL=mail, PGADMIN_SETUP_PASSWORD=pw)
+subprocess.run([sys.executable, f'{app}/setup.py', 'setup-db'], env=env, check=True)
+if first and env.get('PGADMIN_SERVER_JSON_FILE'):
+    subprocess.run([sys.executable, f'{app}/setup.py', 'load-servers', env['PGADMIN_SERVER_JSON_FILE'], '--user', env['PGADMIN_DEFAULT_EMAIL']], env=env, check=True)
+for k in ('PGADMIN_SETUP_PASSWORD', 'PGADMIN_DEFAULT_PASSWORD'): env.pop(k, None)
+# One worker with many threads: pgAdmin keeps its database connections in memory.
+os.chdir(app); os.execve('/opt/venv/bin/gunicorn', ['gunicorn', '--workers=1', '--threads=' + env.get('GUNICORN_THREADS', '25'), '--timeout=' + env.get('GUNICORN_TIMEOUT', '0'),
+          '--bind=0.0.0.0:8080', '--worker-tmp-dir=/tmp', '--control-socket=/tmp/gunicorn.ctl', '--access-logfile=' + env.get('GUNICORN_ACCESS_LOGFILE', '-'), 'pgAdmin4:app'], env)

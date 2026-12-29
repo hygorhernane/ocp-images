@@ -1,0 +1,37 @@
+# Jicofo (Jitsi conference focus: sets up each meeting on the videobridge) on Red Hat's OpenJDK 21 runtime (UBI 10),
+# from Jitsi's signed package. Connects to Prosody on 5222; health on 8888 (/about/health). Config written to /tmp at
+# start from variables. Any UID, read-only root.
+ARG BASE_IMAGE=registry.access.redhat.com/ubi10/openjdk-21-runtime:latest
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG DEB=jicofo_1.0-1251-1_all.deb
+ARG DEB_SHA256=af8b281f52679eb3af4f28b6cc2dcbc92242170a9d50fd4984df6567722c7557
+RUN microdnf -y install binutils tar zstd && microdnf clean all
+RUN set -eux; curl -fsSLo /tmp/pkg.deb "https://download.jitsi.org/stable/${DEB}"; \
+    echo "${DEB_SHA256}  /tmp/pkg.deb" | sha256sum -c -; mkdir /x; cd /x; ar x /tmp/pkg.deb; tar --zstd -xf data.tar.zst; \
+    rm -f /tmp/pkg.deb data.tar.zst control.tar.* debian-binary
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=2
+USER 0
+COPY --from=fetch /x/usr/share/jicofo /usr/share/jicofo
+COPY --from=fetch /x/etc/jitsi/jicofo/logging.properties /usr/share/jicofo/logging.properties
+COPY rootfs/ /
+RUN chmod 0755 /usr/local/bin/jitsi-jicofo-entrypoint && rm -f /usr/share/jicofo/jicofo.sh
+LABEL org.opencontainers.image.title="jitsi-jicofo" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Jicofo, the Jitsi Meet conference focus" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="jitsi-jicofo" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Jicofo, the Jitsi Meet conference focus" \
+      description="Jicofo, the Jitsi Meet conference focus. Part of Jitsi Meet stable-${APP_VERSION}, from Jitsi's signed package repository. Any UID." \
+      io.k8s.display-name="jitsi-jicofo ${APP_VERSION}" \
+      io.openshift.expose-services="8888:http" \
+      io.openshift.tags="jitsi,video-conferencing,jicofo,java"
+ENV HOME=/tmp
+USER 1001
+EXPOSE 8888
+ENTRYPOINT ["/usr/local/bin/jitsi-jicofo-entrypoint"]

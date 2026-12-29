@@ -1,0 +1,59 @@
+# Collabora Online Development Edition (CODE) on UBI 10: online office server for WOPI hosts (Nextcloud, openDesk,
+# ownCloud, Moodle...). Packages from Collabora's RPM repository, signature checked against the key in keys/.
+# Runs without capabilities (Landlock jail, no chroot), any UID (nss_wrapper maps it to the "cool" user), read-only root.
+ARG BASE_IMAGE=registry.access.redhat.com/ubi10/ubi:latest
+FROM ${BASE_IMAGE} AS rootfs
+ARG APP_VERSION
+COPY keys/collabora-release.asc /tmp/collabora-release.asc
+RUN set -eu; \
+    echo "4451cf7ad9f5492c8232b7c2594784debceff86b31598d122f6120a7d7ae1e87  /tmp/collabora-release.asc" | sha256sum -c -; \
+    install -m 0644 /tmp/collabora-release.asc /etc/pki/rpm-gpg/RPM-GPG-KEY-collabora; \
+    printf '%s\n' '[collabora-code]' 'name=Collabora Online Development Edition' \
+      'baseurl=https://www.collaboraoffice.com/repos/CollaboraOnline/CODE-rpm' \
+      'gpgcheck=1' 'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-collabora' > /etc/yum.repos.d/collabora-code.repo; \
+    rpm --root /rootfs --initdb; rpm --root /rootfs --import /etc/pki/rpm-gpg/RPM-GPG-KEY-collabora; \
+    dnf -y install --installroot /rootfs --releasever 10 --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/etc/yum.repos.d \
+      glibc-minimal-langpack coreutils-single bash grep sed cpio findutils shadow-utils ca-certificates openssl \
+      glibc-common fontconfig dejavu-sans-fonts nss_wrapper-libs; \
+    # second step: coolwsd's install scripts need useradd and getent already in place
+    dnf -y install --installroot /rootfs --releasever 10 --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/etc/yum.repos.d "coolwsd-${APP_VERSION}" "CODE-brand-${APP_VERSION}"; \
+    rpm --root /rootfs -q --qf '%{NAME} %{RSAHEADER:pgpsig}\n' coolwsd collaboraoffice-ure | tee /dev/stderr | grep -ci 'key id d8915e456e7c440e' | grep -qx 2; \
+    dnf --installroot /rootfs clean all; \
+    rm -rf /rootfs/var/cache/* /rootfs/var/log/dnf* /rootfs/usr/share/doc /rootfs/usr/share/man \
+           /rootfs/etc/yum.repos.d/collabora-code.repo /rootfs/etc/coolwsd/proof_key* \
+           /rootfs/usr/lib/systemd /rootfs/usr/bin/coolstress
+
+FROM scratch
+ARG APP_VERSION
+ARG REVISION=2
+COPY --from=rootfs /rootfs/ /
+COPY rootfs/ /
+USER 0
+# No private key in the image: the proof key is generated at start, or mounted from a Secret (shared by replicas).
+# The systemplate's dynamic files (passwd, hosts, resolv.conf, certificates) are refreshed by coolwsd only where it can
+# write; links into /tmp let it do that on a read-only root.
+RUN set -eu; chmod 0755 /usr/local/bin/collabora-entrypoint; \
+    test ! -e /etc/coolwsd/proof_key; \
+    for f in etc/passwd etc/group etc/hosts etc/host.conf etc/resolv.conf etc/nsswitch.conf etc/timezone etc/localtime; do \
+      d=/opt/cool/systemplate/$f; rm -f "$d"; ln -s "/tmp/cool/systemplate-dynamic/$f" "$d"; done; \
+    ln -s /tmp/cool/proof_key /etc/coolwsd/proof_key; ln -s /tmp/cool/proof_key.pub /etc/coolwsd/proof_key.pub; \
+    chgrp -R 0 /etc/coolwsd /opt/cool; chmod -R g=u /etc/coolwsd; \
+    /usr/bin/coolwsd --version | head -1
+LABEL org.opencontainers.image.title="collabora" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Collabora Online Development Edition (CODE) office server" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MPL-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="collabora" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Collabora Online Development Edition (CODE) office server" \
+      description="Collabora Online Development Edition ${APP_VERSION} from Collabora's signed RPMs on UBI 10. No capabilities, any UID, read-only root." \
+      io.k8s.display-name="collabora ${APP_VERSION}" \
+      io.openshift.expose-services="9980:http" \
+      io.openshift.tags="collabora,office,wopi,documents"
+ENV HOME=/tmp LC_CTYPE=C.UTF-8
+USER 1001
+EXPOSE 9980
+ENTRYPOINT ["/usr/local/bin/collabora-entrypoint"]

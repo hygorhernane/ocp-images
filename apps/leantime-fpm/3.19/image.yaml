@@ -1,0 +1,8 @@
+name: leantime-fpm
+version: "3.19.1"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://leantime.io
+license: AGPL-3.0-only
+sha256: ff466f93c46824c7600c43296e6bb3ff4a6c8180ce1de0e49a17ccb85dd8ab90   # release

@@ -1,0 +1,8 @@
+name: glpi-fpm
+version: "12.0.3"
+revision: 3
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/glpi-project/glpi/releases
+license: GPL-3.0-or-later
+sha256: 7be43a9b472db86506975ccef278e8f1f8164c556b399e057184dae9fdedce02   # GitHub release asset digest

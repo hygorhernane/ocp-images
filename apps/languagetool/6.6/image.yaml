@@ -1,0 +1,8 @@
+name: languagetool
+version: "6.6"
+revision: 1
+base: registry.access.redhat.com/hi/openjdk:21-runtime   # builder: openjdk:21-runtime-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://languagetool.org
+license: LGPL-2.1-or-later
+sha256: 53600506b399bb5ffe1e4c8dec794fd378212f14aaf38ccef9b6f89314d11631

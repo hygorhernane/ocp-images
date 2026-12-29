@@ -1,0 +1,6 @@
+#!/usr/bin/php
+<?php
+// Matomo's console (`matomo-console core:archive`, `matomo-console config:set ...`).
+pcntl_exec('/usr/bin/php', array_merge(['/var/www/html/console'], array_slice($argv, 1)));
+fwrite(STDERR, "cannot run the Matomo console\n");
+exit(127);

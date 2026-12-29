@@ -1,0 +1,40 @@
+# Wiki.js 3.13.0: wiki with a page editor, rights and search, on Red Hat's hardened Node.js 26.
+# The project's own release (SHA-256 pinned) with the packages of its lock file. No shell, no package manager. Runs
+# as any UID with a read-only root; the content is in PostgreSQL, /var/lib/wiki holds only temporary copies.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/nodejs:26
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/nodejs:26-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=3.13.0
+ARG APP_SHA256=ef74c2e2f9aebeb5dae7a64a629dbbad6ba3653e5c9606d3000657272ebb0ce2
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip findutils && dnf clean all
+COPY rootfs/ /rootfs/
+RUN set -eux; mkdir -p /rootfs/opt/wiki /rootfs/var/lib/wiki; cd /tmp; \
+    curl -fsSL -o w.tgz "https://github.com/requarks/wiki/releases/download/${APP_VERSION}/wiki-js.tar.gz"; echo "$APP_SHA256  w.tgz" | sha256sum -c -; \
+    tar -xzf w.tgz -C /rootfs/opt/wiki; cd /rootfs/opt/wiki/backend; npm ci --omit=dev --no-audit --no-fund; rm -f CLAUDE.md ../config.sample.yml; \
+    chgrp 0 /rootfs/var/lib/wiki; chmod 0775 /rootfs/var/lib/wiki; chmod -R a+rX,go-w /rootfs/opt /rootfs/etc/wiki
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=3.13.0
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="wiki-js" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Wiki.js ${APP_VERSION} on Red Hat's hardened Node.js 26, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="wiki-js" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Wiki.js ${APP_VERSION}, wiki" \
+      description="Wiki.js on Red Hat's hardened Node.js 26. No package manager, runs as any UID." \
+      io.k8s.display-name="Wiki.js ${APP_VERSION}" \
+      io.openshift.tags="wiki,documentation,knowledge" \
+      io.openshift.expose-services="3000:http"
+ENV NODE_ENV=production HOME=/tmp TZ=UTC CONFIG_FILE=/etc/wiki/config.yml
+WORKDIR /opt/wiki
+VOLUME /var/lib/wiki
+EXPOSE 3000
+USER 65532
+ENTRYPOINT []
+CMD ["node", "--no-experimental-webstorage", "backend"]

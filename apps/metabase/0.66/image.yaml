@@ -1,0 +1,8 @@
+name: metabase
+version: "0.66.3"
+revision: 1
+base: registry.access.redhat.com/hi/openjdk:21-runtime   # builder: openjdk:21-runtime-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.metabase.com
+license: AGPL-3.0-only
+sha256: 30a89693b06e9eccda8e2695027de03bcf4cdb3b75344b9b81ed15c4052c8bae

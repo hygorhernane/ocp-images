@@ -1,0 +1,36 @@
+# c-icap 0.6 with its virus_scan service, from EPEL 10 on UBI 10: an ICAP server (port 1344) that has a clamd (the
+# clamav image) scan each file. Nextcloud and proxies talk ICAP. Any UID. clamd scans by file path, so run it in
+# the same pod with a shared emptyDir at /scan (C_ICAP_SCAN_DIR); CLAMD_HOST / CLAMD_PORT default to 127.0.0.1:3310.
+ARG BASE_IMAGE=registry.access.redhat.com/ubi10/ubi-minimal:latest
+
+FROM registry.access.redhat.com/ubi10/ubi:latest AS build
+RUN dnf -y install https://dl.fedoraproject.org/pub/epel/epel-release-latest-10.noarch.rpm \
+ && dnf -y install --installroot /rootfs --releasever 10 --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/etc/yum.repos.d \
+      glibc-minimal-langpack coreutils-single bash ca-certificates c-icap c-icap-modules \
+ && dnf --installroot /rootfs clean all \
+ && rm -rf /rootfs/var/cache/* /rootfs/var/log/dnf* /rootfs/usr/share/doc /rootfs/usr/share/man \
+           /rootfs/etc/yum.repos.d/epel*.repo
+
+FROM scratch
+ARG APP_VERSION=0.6
+ARG REVISION=2
+COPY --from=build /rootfs/ /
+COPY rootfs/ /
+COPY --chmod=0755 entrypoint.sh /usr/local/bin/c-icap-entrypoint
+LABEL org.opencontainers.image.title="clamav-icap" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="c-icap ${APP_VERSION} virus scanning over ICAP, backed by clamd, on UBI 10" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="LGPL-2.1-or-later" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="clamav-icap" version="${APP_VERSION}" release="${REVISION}" \
+      summary="c-icap ${APP_VERSION} with ClamAV" \
+      description="c-icap ${APP_VERSION} ICAP server (port 1344) with the virus_scan service, scanning through a clamd over TCP. Any UID." \
+      io.k8s.display-name="c-icap ${APP_VERSION} (ClamAV)" \
+      io.openshift.expose-services="1344:icap" \
+      io.openshift.tags="icap,clamav,antivirus"
+USER 1001
+VOLUME /scan
+EXPOSE 1344
+ENTRYPOINT ["/usr/local/bin/c-icap-entrypoint"]

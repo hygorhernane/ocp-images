@@ -1,0 +1,10 @@
+name: ckan
+version: "2.12.2"
+revision: 3
+base: registry.access.redhat.com/ubi10/ubi-minimal:latest
+platforms: [linux/amd64, linux/arm64]
+upstream: https://ckan.org
+license: AGPL-3.0-only
+sha256: 4b245212aab62ba800c55462f1c594f91eb3429357a11fbab135c8c4c561c049   # ckan-2.12.2-py3-none-any.whl from PyPI
+commit: bc0627bdf827f9dcf445cdcf2be36a5e2b08ac8c                           # tag ckan-2.12.2 (requirements.txt and Solr schema taken from it)
+uwsgi: "2.0.31"                                                            # sdist sha256 e8f8b350ccc106ff93a65247b9136f529c14bf96b936ac5b264c6ff9d0c76257

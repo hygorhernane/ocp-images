@@ -1,0 +1,35 @@
+# Nessie 0.110.2: Iceberg catalog with Git-like branches.
+# The project's own release (SHA-256 pinned) on Red Hat's hardened OpenJDK 21. No shell, no package manager. Runs
+# as any UID with a read-only root.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=0.110.2
+ARG APP_SHA256=58ece2b07c18befe905d8e5b64e40341cf6ad9e4e4f3c16aec904e2e8a663917
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://github.com/projectnessie/nessie/releases/download/nessie-${APP_VERSION}/nessie-quarkus-${APP_VERSION}-runner.jar"; echo "$APP_SHA256  app.dl" | sha256sum -c -; \
+    mkdir -p /rootfs/opt/nessie; install -m 0644 app.dl /rootfs/opt/nessie/nessie.jar
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=0.110.2
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="nessie" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Nessie ${APP_VERSION} on Red Hat's hardened OpenJDK 21, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="nessie" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Nessie ${APP_VERSION}, Iceberg catalog with Git-like branches" \
+      description="Nessie on Red Hat's hardened OpenJDK 21. No package manager, runs as any UID." \
+      io.k8s.display-name="Nessie ${APP_VERSION}" \
+      io.openshift.tags="nessie,iceberg,lakehouse" \
+      io.openshift.expose-services="19120:http,9000:management"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC
+EXPOSE 19120 9000
+USER 65532
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/opt/nessie/nessie.jar"]

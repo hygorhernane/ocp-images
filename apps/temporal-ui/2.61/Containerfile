@@ -1,0 +1,41 @@
+# temporal-ui: the web page of Temporal. The project's own static binary (SHA-256 pinned per architecture) and its settings
+# template, on Red Hat's hardened static image. No shell, no package manager. Runs as any UID with a read-only root.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=2.61.0
+ARG TARGETARCH=amd64
+ARG SHA256_AMD64=4d424a8cc3818bfbd407e75ad01d27567de4948e212463be05b7aa81dbfc593f
+ARG SHA256_ARM64=f7ee73af4dfa3bc75fe9e5b5b5a0e745ef8f156b2c0b4ea2e98bb13defe99c08
+ARG CONFIG_SHA256=b1bf4cb72ddc9b767f0c86f1bcbc1a08b92c292662efb863a8353264b5a1b2bb
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip && dnf clean all
+RUN set -eux; cd /tmp; \
+    case "$TARGETARCH" in amd64) sum=$SHA256_AMD64 ;; arm64) sum=$SHA256_ARM64 ;; *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o u.tgz "https://github.com/temporalio/ui-server/releases/download/v${APP_VERSION}/ui-server_${APP_VERSION}_linux_${TARGETARCH}.tar.gz"; \
+    echo "$sum  u.tgz" | sha256sum -c -; tar -xzf u.tgz ui-server; install -D -m 0755 ui-server /rootfs/usr/local/bin/temporal-ui; \
+    curl -fsSL -o docker.yaml "https://raw.githubusercontent.com/temporalio/ui-server/v${APP_VERSION}/config/docker.yaml"; \
+    echo "$CONFIG_SHA256  docker.yaml" | sha256sum -c -; install -D -m 0644 docker.yaml /rootfs/etc/temporal-ui/docker.yaml
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=2.61.0
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="temporal-ui" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Temporal UI ${APP_VERSION} on Red Hat's hardened static image" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="temporal-ui" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Temporal UI ${APP_VERSION}, web page for Temporal" \
+      description="Temporal UI on Red Hat's hardened static image. No package manager, runs as any UID." \
+      io.k8s.display-name="Temporal UI ${APP_VERSION}" \
+      io.openshift.tags="temporal,workflow" \
+      io.openshift.expose-services="8080:http"
+ENV TEMPORAL_ROOT=/ TEMPORAL_CONFIG_DIR=etc/temporal-ui TEMPORAL_ENVIRONMENT=docker HOME=/tmp TZ=UTC
+EXPOSE 8080
+USER 65532
+ENTRYPOINT ["/usr/local/bin/temporal-ui"]
+CMD ["start"]

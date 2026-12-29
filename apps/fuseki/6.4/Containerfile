@@ -1,0 +1,38 @@
+# Apache Jena Fuseki 6.4.0: database and SPARQL server for linked open data.
+# The project's own release (SHA-512 pinned) on Red Hat's hardened OpenJDK 21. No shell, no package manager. Runs
+# as any UID with a read-only root; data in /fuseki.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=6.4.0
+ARG APP_SHA512=ffa1b2253e956f31f08af0dbd5f1f714b50dd4d1a44a2c8a15f559af74e6eefa76c2a338e95d9ca6f4e915db34838eea6ac6d586ddf5f4ee45b6eb5ade38d2ea
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://archive.apache.org/dist/jena/binaries/apache-jena-fuseki-${APP_VERSION}.tar.gz"; echo "$APP_SHA512  app.dl" | sha512sum -c -; \
+    mkdir -p /rootfs/opt/fuseki; tar -xzf app.dl -C /rootfs/opt/fuseki --strip-components=1; rm -rf /rootfs/opt/fuseki/fuseki-* /rootfs/opt/fuseki/service; tar -xzf app.dl -C /rootfs/opt/fuseki --strip-components=1 --wildcards "*/fuseki-server.jar"; chmod -R a+rX,go-w /rootfs/opt/fuseki; \
+    mkdir -p /rootfs/fuseki; chgrp 0 /rootfs/fuseki; chmod 0775 /rootfs/fuseki
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=6.4.0
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="fuseki" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Apache Jena Fuseki ${APP_VERSION} on Red Hat's hardened OpenJDK 21, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="fuseki" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Apache Jena Fuseki ${APP_VERSION}, database and SPARQL server for linked open data" \
+      description="Apache Jena Fuseki on Red Hat's hardened OpenJDK 21. No package manager, runs as any UID." \
+      io.k8s.display-name="Apache Jena Fuseki ${APP_VERSION}" \
+      io.openshift.tags="fuseki,jena,sparql,rdf,linked-data,open-data" \
+      io.openshift.expose-services="3030:http"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC FUSEKI_HOME=/opt/fuseki FUSEKI_BASE=/fuseki
+WORKDIR /fuseki
+VOLUME /fuseki
+EXPOSE 3030
+USER 65532
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=70", "-Dlog4j.configurationFile=/opt/fuseki/log4j2.properties", "-cp", "/opt/fuseki/fuseki-server.jar:/fuseki/extra/*", "org.apache.jena.fuseki.main.cmds.FusekiServerUICmd"]

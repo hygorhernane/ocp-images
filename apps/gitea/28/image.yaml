@@ -1,0 +1,9 @@
+name: gitea
+version: "28.5.0"
+revision: 2
+base: registry.access.redhat.com/hi/git:2.56.1   # Red Hat Hardened Images git; builder: 2.56.1-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://gitea.com
+license: MIT
+sha256_amd64: 0f42727ad4b1ead8183b4dc73e6c5163a8c95ecb4317e766e6548cd81dc2c78b   # release .sha256 and Teabot GPG signature checked
+sha256_arm64: 1823472792c101c23fb2c3241a62a1b49d1f18774762e6a8f3da522fa8090afe

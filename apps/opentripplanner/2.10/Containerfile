@@ -1,0 +1,39 @@
+# OpenTripPlanner 2.10.0: plans trips by bus, train, bicycle and on foot.
+# The project's own release (SHA-256 pinned) on Red Hat's hardened OpenJDK 25. No shell, no package manager. Runs
+# as any UID with a read-only root; data in /var/opentripplanner.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:25-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:25-runtime-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=2.10.0
+ARG APP_SHA256=8acd28081f859cfbb4a18a7979789fc02d472f229ce656167f3da5971eea7990
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://github.com/opentripplanner/OpenTripPlanner/releases/download/v${APP_VERSION}/otp-shaded-${APP_VERSION}.jar"; echo "$APP_SHA256  app.dl" | sha256sum -c -; \
+    mkdir -p /rootfs/opt/opentripplanner; install -m 0644 app.dl /rootfs/opt/opentripplanner/otp.jar; \
+    mkdir -p /rootfs/var/opentripplanner; chgrp 0 /rootfs/var/opentripplanner; chmod 0775 /rootfs/var/opentripplanner
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=2.10.0
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="opentripplanner" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="OpenTripPlanner ${APP_VERSION} on Red Hat's hardened OpenJDK 25, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="LGPL-3.0-or-later" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="opentripplanner" version="${APP_VERSION}" release="${REVISION}" \
+      summary="OpenTripPlanner ${APP_VERSION}, plans trips by bus, train, bicycle and on foot" \
+      description="OpenTripPlanner on Red Hat's hardened OpenJDK 25. No package manager, runs as any UID." \
+      io.k8s.display-name="OpenTripPlanner ${APP_VERSION}" \
+      io.openshift.tags="opentripplanner,transport,gtfs,maps" \
+      io.openshift.expose-services="8080:http"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC
+WORKDIR /var/opentripplanner
+VOLUME /var/opentripplanner
+EXPOSE 8080
+USER 65532
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=70", "-Djava.io.tmpdir=/tmp", "-jar", "/opt/opentripplanner/otp.jar"]
+CMD ["--load", "--serve", "/var/opentripplanner"]

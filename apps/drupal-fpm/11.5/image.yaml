@@ -1,0 +1,8 @@
+name: drupal-fpm
+version: "11.5.1"
+revision: 3
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.drupal.org/project/drupal/releases
+license: GPL-2.0-or-later
+source: "drupal/recommended-project via Composer (core-recommended pins every dependency), plus Drush 13. Drupal 12 waits for a stable Drush 15."

@@ -1,0 +1,48 @@
+# phpmyadmin-fpm: phpMyAdmin on our hardened php-fpm 8.5 (Red Hat Hardened Images: no shell, no package manager).
+# Serves FastCGI on port 9000; the generic nginx image is the web front (nginx-site.conf). Stateless: settings come
+# from environment variables (config.inc.php), temporary files go to /tmp. The setup wizard is removed. The download
+# is checked against the release signature, then pinned by checksum.
+ARG BASE_IMAGE=quay.io/hygorhernane/php-fpm:8.5.14
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG APP_VERSION
+ARG APP_SHA256
+ARG SIGNING_KEY=3D06A59ECE730EB71B511C17CE752F178259BD92
+RUN microdnf -y install tar gzip gnupg2 && microdnf clean all
+COPY keys/phpmyadmin-release.asc /tmp/phpmyadmin-release.asc
+WORKDIR /src
+RUN set -eux; \
+    test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; exit 1; }; \
+    f="phpMyAdmin-${APP_VERSION}-all-languages.tar.gz"; \
+    curl -fsSL -o pma.tgz "https://files.phpmyadmin.net/phpMyAdmin/${APP_VERSION}/$f"; \
+    curl -fsSL -o pma.tgz.asc "https://files.phpmyadmin.net/phpMyAdmin/${APP_VERSION}/$f.asc"; \
+    export GNUPGHOME=$(mktemp -d); gpg --batch --import /tmp/phpmyadmin-release.asc; \
+    gpg --batch --status-fd 1 --verify pma.tgz.asc pma.tgz | grep -q "VALIDSIG ${SIGNING_KEY} "; \
+    echo "${APP_SHA256}  pma.tgz" | sha256sum -c -; \
+    tar -xzf pma.tgz; rm pma.tgz pma.tgz.asc; mv "phpMyAdmin-${APP_VERSION}-all-languages" phpmyadmin; cd phpmyadmin; \
+    rm -rf setup examples doc/html/_sources config.sample.inc.php; \
+    chmod -R u=rwX,g=rX,o=rX /src/phpmyadmin
+COPY config.inc.php /src/phpmyadmin/config.inc.php
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=2
+COPY --from=fetch --chown=0:0 /src/phpmyadmin/ /var/www/html/
+COPY rootfs/ /
+USER 65532
+
+LABEL org.opencontainers.image.title="phpmyadmin-fpm" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="phpMyAdmin ${APP_VERSION} (PHP-FPM) for OpenShift and Kubernetes" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="GPL-2.0-or-later" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="phpmyadmin-fpm" version="${APP_VERSION}" release="${REVISION}" \
+      summary="phpMyAdmin ${APP_VERSION}" \
+      description="phpMyAdmin ${APP_VERSION} on hardened PHP-FPM 8.5 (no shell, no package manager). Stateless; settings from environment variables." \
+      io.k8s.display-name="phpMyAdmin ${APP_VERSION} (PHP-FPM)" \
+      io.openshift.expose-services="9000:fastcgi" \
+      io.openshift.tags="phpmyadmin,mysql,mariadb,php"
+
+ENTRYPOINT ["/usr/local/bin/phpmyadmin-entrypoint"]
+CMD ["/usr/sbin/php-fpm", "--nodaemonize", "--fpm-config", "/etc/php-fpm.conf"]

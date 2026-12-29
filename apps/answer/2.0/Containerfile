@@ -1,0 +1,46 @@
+# Apache Answer 2.0.4: questions and answers for a community or a help desk.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /data.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip xz unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=2.0.4
+ARG SHA256_AMD64=e6784acacae646412d19f64c7f7d5b64c8979359942096d62e28a2518a2face1
+ARG SHA256_ARM64=e078fe5a5c7bdbe55006b6737fc41c5e8ce1b4a956a22983cd81838045de54c5
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/answer; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/apache/answer/releases/download/v${APP_VERSION}/apache-answer-${APP_VERSION}-bin-linux-amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/apache/answer/releases/download/v${APP_VERSION}/apache-answer-${APP_VERSION}-bin-linux-arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/apache-answer-${APP_VERSION}-bin-linux-${TARGETARCH}/answer" /rootfs/usr/local/bin/answer; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/answer/ \;; \
+    mkdir -p /rootfs/data; chmod 0775 /rootfs/data
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=2.0.4
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="answer" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Apache Answer ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="answer" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Apache Answer ${APP_VERSION}, questions and answers for a community or a help desk" \
+      description="The Apache Answer release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Apache Answer ${APP_VERSION}" \
+      io.openshift.tags="answer,questions,community,support" \
+      io.openshift.expose-services="8080:http"
+ENV INSTALL_PORT=8080 SITE_ADDR=0.0.0.0:8080 HOME=/tmp TZ=UTC
+VOLUME /data
+EXPOSE 8080
+USER 65532
+ENTRYPOINT ["/usr/local/bin/answer"]
+CMD ["run", "-C", "/data"]

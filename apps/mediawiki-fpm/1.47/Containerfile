@@ -1,0 +1,56 @@
+# mediawiki-fpm: MediaWiki on our hardened php-fpm 8.5 (Red Hat Hardened Images: no shell, no package manager), with
+# the extensions and skins of the release tarball. Serves FastCGI on port 9000; the generic nginx image is the web
+# front (nginx-site.conf). The code is read-only. LocalSettings.php, uploads (images/) and the cache live in
+# /var/mediawiki (a volume): MW_CONFIG_FILE points MediaWiki at its settings there. The download is checked against
+# the release signature, then pinned by checksum.
+ARG BASE_IMAGE=quay.io/hygorhernane/php-fpm:8.5.14
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG APP_VERSION
+ARG APP_SHA256
+ARG SIGNING_KEY=1D98867E82982C8FE0ABC25F9B69B3109D3BB7B0
+RUN microdnf -y install tar gzip gnupg2 && microdnf clean all
+COPY keys/mediawiki-release.asc /tmp/mediawiki-release.asc
+WORKDIR /src
+RUN set -eux; \
+    test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; exit 1; }; \
+    series="${APP_VERSION%.*}"; \
+    curl -fsSL -o mw.tgz "https://releases.wikimedia.org/mediawiki/${series}/mediawiki-${APP_VERSION}.tar.gz"; \
+    curl -fsSL -o mw.tgz.sig "https://releases.wikimedia.org/mediawiki/${series}/mediawiki-${APP_VERSION}.tar.gz.sig"; \
+    export GNUPGHOME=$(mktemp -d); gpg --batch --import /tmp/mediawiki-release.asc; \
+    gpg --batch --status-fd 1 --verify mw.tgz.sig mw.tgz | grep -q "VALIDSIG ${SIGNING_KEY} "; \
+    echo "${APP_SHA256}  mw.tgz" | sha256sum -c -; \
+    tar -xzf mw.tgz; rm mw.tgz mw.tgz.sig; mv "mediawiki-${APP_VERSION}" mediawiki; cd mediawiki; \
+    rm -rf tests; \
+    mkdir -p /out/usr/share/mediawiki; mv images /out/usr/share/mediawiki/images; rm -rf cache; \
+    ln -s /var/mediawiki/images images; ln -s /var/mediawiki/cache cache; \
+    install -d -m 2775 /out/var/mediawiki /out/var/mediawiki/images /out/var/mediawiki/cache; \
+    chmod -R u=rwX,g=rX,o=rX /src/mediawiki /out/usr/share/mediawiki
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=1
+COPY --from=fetch --chown=0:0 /src/mediawiki/ /var/www/html/
+COPY --from=fetch --chown=0:0 /out/usr/share/mediawiki/ /usr/share/mediawiki/
+COPY rootfs/ /
+# The base has no shell: the data folders are made in the fetch stage and copied in (group 0, group-writable).
+COPY --from=fetch --chown=65532:0 /out/var/ /var/
+USER 65532
+
+LABEL org.opencontainers.image.title="mediawiki-fpm" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="MediaWiki ${APP_VERSION} (PHP-FPM) for OpenShift and Kubernetes" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="GPL-2.0-or-later" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="mediawiki-fpm" version="${APP_VERSION}" release="${REVISION}" \
+      summary="MediaWiki ${APP_VERSION}" \
+      description="MediaWiki ${APP_VERSION} on hardened PHP-FPM 8.5 (no shell, no package manager). Code read-only; settings, uploads and cache in /var/mediawiki." \
+      io.k8s.display-name="MediaWiki ${APP_VERSION} (PHP-FPM)" \
+      io.openshift.expose-services="9000:fastcgi" \
+      io.openshift.tags="mediawiki,wiki,php"
+
+ENV MW_CONFIG_FILE=/var/mediawiki/LocalSettings.php
+VOLUME /var/mediawiki
+ENTRYPOINT ["/usr/local/bin/mediawiki-entrypoint"]
+CMD ["/usr/sbin/php-fpm", "--nodaemonize", "--fpm-config", "/etc/php-fpm.conf"]

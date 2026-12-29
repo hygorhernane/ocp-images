@@ -1,0 +1,8 @@
+name: limesurvey-fpm
+version: "7.16.0"                 # upstream tag 7.16.0+261221 (build number in the Containerfile)
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/LimeSurvey/LimeSurvey/tags
+license: GPL-2.0-or-later
+sha256: ce2a318d219f2afea99840171b789d5f4c232c72e497f64160aa449a14f6c77b   # GitHub tag archive, pinned on first download

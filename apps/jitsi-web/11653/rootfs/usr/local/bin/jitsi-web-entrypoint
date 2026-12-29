@@ -1,0 +1,33 @@
+#!/bin/sh
+# Writes /tmp/jitsi/config.js and /tmp/jitsi/upstreams.conf from variables, then runs nginx. To use your own
+# config.js, mount it at /etc/jitsi/meet/config.js.
+#   JITSI_XMPP_DOMAIN   XMPP domain shared by all Jitsi parts (default meet.jitsi)
+#   JITSI_PROSODY_HOST  Prosody service host (default jitsi-prosody), port 5280
+#   JITSI_JVB_HOST      videobridge service host (default jitsi-jvb), port 9090
+set -e
+D="${JITSI_XMPP_DOMAIN:-meet.jitsi}"
+mkdir -p /tmp/jitsi
+cat > /tmp/jitsi/upstreams.conf <<CONF
+upstream prosody { server ${JITSI_PROSODY_HOST:-jitsi-prosody}:5280; }
+upstream jvb { server ${JITSI_JVB_HOST:-jitsi-jvb}:9090; }
+CONF
+if [ -f /etc/jitsi/meet/config.js ]; then cp /etc/jitsi/meet/config.js /tmp/jitsi/config.js; else
+cat > /tmp/jitsi/config.js <<JS
+var config = {
+    hosts: {
+        domain: '${D}',
+        muc: 'conference.${D}',
+        focus: 'focus.${D}'
+    },
+    bosh: '/http-bind',
+    websocket: 'wss://' + location.host + '/xmpp-websocket',
+    websocketKeepAliveUrl: 'https://' + location.host + '/_unlock',
+    p2p: { enabled: true },
+    disableThirdPartyRequests: true,
+    analytics: { disabled: true },
+    prejoinConfig: { enabled: true },
+    defaultLanguage: '${JITSI_DEFAULT_LANGUAGE:-en}'
+};
+JS
+fi
+exec "$@"

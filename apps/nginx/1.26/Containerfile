@@ -1,0 +1,34 @@
+# nginx from UBI 10, for OpenShift: any UID, port 8080, logs to stdout/stderr, works with a read-only root
+# (all writable paths are under /tmp). Add sites in /etc/nginx/conf.d/*.conf (ConfigMap or derived image).
+ARG BASE_IMAGE=registry.access.redhat.com/ubi10/ubi-minimal:latest
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=1.26
+ARG REVISION=3
+
+RUN microdnf -y install --nodocs --setopt=install_weak_deps=0 nginx-core \
+ && microdnf clean all \
+ && rm -rf /etc/nginx/conf.d/* /etc/nginx/default.d /usr/share/nginx/html/* /var/cache/* /var/log/dnf* \
+ && mkdir -p /usr/share/nginx/html \
+ && chmod -R g=u /etc/nginx/conf.d \
+ && chgrp -R 0 /etc/nginx/conf.d
+
+COPY rootfs/ /
+
+LABEL org.opencontainers.image.title="nginx" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="nginx ${APP_VERSION} from UBI 10, non-root, port 8080" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="BSD-2-Clause" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="nginx" version="${APP_VERSION}" release="${REVISION}" \
+      summary="nginx ${APP_VERSION}" \
+      description="nginx ${APP_VERSION} from UBI 10 packages. Runs as any UID on port 8080; writable paths under /tmp." \
+      io.k8s.display-name="nginx ${APP_VERSION}" \
+      io.openshift.expose-services="8080:http" \
+      io.openshift.tags="nginx,web,http"
+
+USER 1001
+EXPOSE 8080
+STOPSIGNAL SIGQUIT
+ENTRYPOINT ["/usr/sbin/nginx"]
+CMD ["-e", "/dev/stderr", "-g", "daemon off;"]

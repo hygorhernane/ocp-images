@@ -1,0 +1,9 @@
+name: airflow
+version: "3.4.1"
+revision: 2
+base: registry.access.redhat.com/hi/python:3.13   # Red Hat Hardened Images; builder: 3.13-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://airflow.apache.org
+license: Apache-2.0
+constraints: https://raw.githubusercontent.com/apache/airflow/constraints-3.4.1/constraints-3.13.txt   # copied into the image
+extras: celery,cncf.kubernetes,postgres,redis,statsd,otel,git,smtp,http

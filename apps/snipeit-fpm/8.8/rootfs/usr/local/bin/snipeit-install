@@ -1,0 +1,58 @@
+#!/usr/bin/php
+<?php
+// First install without the web wizard, doing what the wizard does: database migrations, the OAuth keys and client, the first
+// admin and the settings record (Snipe-IT treats setup as complete once both a user and settings exist).
+// Variables: SNIPEIT_SITE_NAME, SNIPEIT_ADMIN_USERNAME (admin), SNIPEIT_ADMIN_PASSWORD (required, 10+ characters),
+// SNIPEIT_ADMIN_EMAIL, SNIPEIT_ADMIN_FIRST_NAME, SNIPEIT_ADMIN_LAST_NAME, SNIPEIT_LOCALE (en-US),
+// SNIPEIT_CURRENCY (USD). Any variable can also be read from a file: set NAME_FILE. Running it again only migrates.
+umask(0002);
+function env_or(string $name, ?string $default = null): ?string {
+    $file = getenv($name . '_FILE');
+    if ($file !== false && $file !== '') { return rtrim((string) file_get_contents($file), "\r\n"); }
+    $v = getenv($name);
+    return ($v === false || $v === '') ? $default : $v;
+}
+function artisan(array $args): void {
+    $p = proc_open(array_merge(['/usr/bin/php', '/var/www/html/artisan'], $args), [1 => STDOUT, 2 => STDERR], $pipes, '/var/www/html');
+    $rc = proc_close($p);
+    if ($rc !== 0) { fwrite(STDERR, 'artisan ' . $args[0] . " failed ($rc)\n"); exit($rc); }
+}
+artisan(['migrate', '--force', '--no-interaction']);
+if (!file_exists('/var/snipeit/storage/oauth-private.key')) { artisan(['passport:keys', '--no-interaction']); }
+
+chdir('/var/www/html');
+require '/var/www/html/vendor/autoload.php';
+$app = require '/var/www/html/bootstrap/app.php';
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+
+// People can make API tokens only when this client exists (the web wizard makes it too).
+try { $app->make(Laravel\Passport\ClientRepository::class)->personalAccessClient(config('auth.guards.api.provider')); }
+catch (RuntimeException) { artisan(['passport:client', '--personal', '--name=Snipe-IT', '--provider=' . config('auth.guards.api.provider'), '--no-interaction']); }
+
+if (App\Models\Setting::setupCompleted()) { echo "Snipe-IT is already set up\n"; exit(0); }
+$pass = env_or('SNIPEIT_ADMIN_PASSWORD');
+if ($pass === null || strlen($pass) < 10) { fwrite(STDERR, "SNIPEIT_ADMIN_PASSWORD (or _FILE) is required, 10 characters or more\n"); exit(2); }
+$email = env_or('SNIPEIT_ADMIN_EMAIL', 'admin@example.com');
+if (App\Models\User::withTrashed()->count() === 0) {
+    artisan(['snipeit:create-admin', '--first_name=' . env_or('SNIPEIT_ADMIN_FIRST_NAME', 'Admin'),
+        '--last_name=' . env_or('SNIPEIT_ADMIN_LAST_NAME', 'User'), '--email=' . $email,
+        '--username=' . env_or('SNIPEIT_ADMIN_USERNAME', 'admin'), '--password=' . $pass]);
+}
+$s = new App\Models\Setting;
+$s->site_name = env_or('SNIPEIT_SITE_NAME', 'Snipe-IT Asset Management');
+$s->alert_email = $email;
+$s->alerts_enabled = 1;
+$s->pwd_secure_min = 10;
+$s->brand = 1;
+$s->link_light_color = '#296282';
+$s->link_dark_color = '#296282';
+$s->nav_link_color = '#FFFFFF';
+$s->locale = env_or('SNIPEIT_LOCALE', 'en-US');
+$s->default_currency = env_or('SNIPEIT_CURRENCY', 'USD');
+$s->created_by = 1;
+$s->next_auto_tag_base = 1;
+$s->auto_increment_assets = 0;
+$s->zerofill_count = 0;
+$s->full_multiple_companies_support = 0;
+$s->save();
+echo "Snipe-IT is set up\n";

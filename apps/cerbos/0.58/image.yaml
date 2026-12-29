@@ -1,0 +1,9 @@
+name: cerbos
+version: "0.58.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://cerbos.dev
+license: Apache-2.0
+sha256_amd64: df958663827300e70c7fe2f95867a8291f4f4b9c99524b46762b7b62bbcaf0d9   # the project's own checksum list
+sha256_arm64: 741ee9a41eb5cbce2987ef289cc4c817e17911cc0443f95f9988ebb2e1b32596

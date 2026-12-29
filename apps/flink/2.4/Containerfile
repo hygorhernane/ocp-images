@@ -1,0 +1,67 @@
+# flink: Apache Flink 2.4 (binary release, Scala 2.12, SHA-512 pinned; the release is also GPG-signed by the ASF)
+# on Red Hat's hardened OpenJDK 21 runtime (Red Hat Hardened Images). Uses Flink's official Docker entrypoint
+# (apache/flink-docker, commit pinned), so it works with the Flink Kubernetes Operator and native Kubernetes
+# deployments (/docker-entrypoint.sh). Adds only bash, coreutils and the small tools that script needs, plus
+# jemalloc, from Red Hat's Hummingbird packages. No package manager; runs as any UID with a read-only root.
+ARG JDK_RELEASE=21
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:${JDK_RELEASE}-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:${JDK_RELEASE}-runtime-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=2.4.0
+ARG APP_SHA512=19bb793f1bb8ffeabddd929701df693991242422a83ce08b62a521df504bb2252476594c0d14ec7c56e14d76b5a0ad694472c6536dd8d371ed11288e90f97c84
+ARG DOCKER_COMMIT=64106876445e83fab073bca644e3a1e119189e56
+ARG ENTRYPOINT_SHA256=4c539bc22adf0b3486b052020fe26d6bcf153483709d81deea53ac03e631f7ef
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip && dnf clean all
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      bash coreutils procps-ng findutils grep sed gawk hostname util-linux gettext-envsubst jemalloc; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+RUN set -eux; cd /tmp; f="flink-${APP_VERSION}-bin-scala_2.12.tgz"; \
+    { curl -fsSL -o flink.tgz "https://dlcdn.apache.org/flink/flink-${APP_VERSION}/$f" || curl -fsSL -o flink.tgz "https://archive.apache.org/dist/flink/flink-${APP_VERSION}/$f"; }; \
+    echo "${APP_SHA512}  flink.tgz" | sha512sum -c -; \
+    tar -xzf flink.tgz; mv "flink-${APP_VERSION}" /rootfs/opt/flink; \
+    curl -fsSL -o /rootfs/opt/flink/bin/flink-docker-entrypoint.sh \
+      "https://raw.githubusercontent.com/apache/flink-docker/${DOCKER_COMMIT}/2.4/scala_2.12-java21-ubuntu/docker-entrypoint.sh"; \
+    echo "${ENTRYPOINT_SHA256}  /rootfs/opt/flink/bin/flink-docker-entrypoint.sh" | sha256sum -c -; \
+    # Red Hat paths and a configurable config folder (Flink's own scripts already honour FLINK_CONF_DIR).
+    sed -i -e 's#"\${FLINK_HOME}/conf"#"${FLINK_CONF_DIR:-${FLINK_HOME}/conf}"#' -e 's#"\$FLINK_HOME/conf"#"${FLINK_CONF_DIR:-$FLINK_HOME/conf}"#' \
+      -e 's#JEMALLOC_PATH="/usr/lib/\$(uname -m)-linux-gnu/libjemalloc.so"#JEMALLOC_PATH="/usr/lib64/libjemalloc.so.2"#' \
+      /rootfs/opt/flink/bin/flink-docker-entrypoint.sh; \
+    grep -q 'FLINK_CONF_DIR:-' /rootfs/opt/flink/bin/flink-docker-entrypoint.sh; grep -q 'lib64/libjemalloc.so.2' /rootfs/opt/flink/bin/flink-docker-entrypoint.sh; \
+    chmod 0755 /rootfs/opt/flink/bin/flink-docker-entrypoint.sh; \
+    mkdir -p /rootfs/opt/flink/log /rootfs/opt/flink/plugins; \
+    chgrp -R 0 /rootfs/opt/flink/log /rootfs/opt/flink/plugins /rootfs/opt/flink/conf; \
+    chmod -R g=u /rootfs/opt/flink/log /rootfs/opt/flink/plugins /rootfs/opt/flink/conf
+COPY rootfs/ /rootfs/
+RUN set -eux; chmod 0755 /rootfs/docker-entrypoint.sh; \
+    ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=2.4.0
+ARG REVISION=2
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="flink" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Apache Flink ${APP_VERSION} on Red Hat's hardened OpenJDK 21" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="flink" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Apache Flink ${APP_VERSION} for Kubernetes and OpenShift" \
+      description="Apache Flink ${APP_VERSION} (Scala 2.12) on Red Hat Hardened Images OpenJDK 21, with Flink's official entrypoint. No package manager, runs as any UID." \
+      io.k8s.display-name="Apache Flink ${APP_VERSION}" \
+      io.openshift.tags="flink,apache,streaming" \
+      io.openshift.expose-services="8081:http,6123:rpc"
+ENV FLINK_HOME=/opt/flink JAVA_HOME=/usr/lib/jvm/java-21-openjdk PATH=/opt/flink/bin:/usr/local/bin:/usr/bin HOME=/tmp \
+    LANG=C.UTF-8 TZ=UTC
+WORKDIR /opt/flink
+EXPOSE 6123 8081
+USER 65532
+ENTRYPOINT ["/docker-entrypoint.sh"]
+CMD ["help"]

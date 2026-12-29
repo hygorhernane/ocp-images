@@ -1,0 +1,14 @@
+# Settings of the image. Mount your own file over it to change them.
+storage: /verdaccio/storage
+web: {title: Packages}
+auth:
+  htpasswd: {file: /etc/verdaccio/users, max_users: -1}
+uplinks:
+  npmjs: {url: "https://registry.npmjs.org/"}
+packages:
+  "@*/*": {access: $all, publish: $authenticated, unpublish: $authenticated, proxy: npmjs}
+  "**": {access: $all, publish: $authenticated, unpublish: $authenticated, proxy: npmjs}
+server: {keepAliveTimeout: 60}
+middlewares:
+  audit: {enabled: true}
+log: {type: stdout, format: json, level: http}

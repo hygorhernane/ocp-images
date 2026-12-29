@@ -1,0 +1,46 @@
+# Pushgateway 1.11.4: receives metrics from short jobs for Prometheus.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /data.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=1.11.4
+ARG SHA256_AMD64=e6d631d1f511ce386de2dcbc3bd18a7165d8117588f2aefea15e89cf794751b3
+ARG SHA256_ARM64=022adcb52b919a800a5deeefb19533d6f3a76decd86af424197ccd5f1448e81d
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/pushgateway; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/prometheus/pushgateway/releases/download/v${APP_VERSION}/pushgateway-${APP_VERSION}.linux-amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/prometheus/pushgateway/releases/download/v${APP_VERSION}/pushgateway-${APP_VERSION}.linux-arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/pushgateway-${APP_VERSION}.linux-${TARGETARCH}/pushgateway" /rootfs/usr/local/bin/pushgateway; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/pushgateway/ \;; \
+    mkdir -p /rootfs/data; chmod 0775 /rootfs/data
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=1.11.4
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="pushgateway" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Pushgateway ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="pushgateway" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Pushgateway ${APP_VERSION}, receives metrics from short jobs for Prometheus" \
+      description="The Pushgateway release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Pushgateway ${APP_VERSION}" \
+      io.openshift.tags="pushgateway,prometheus" \
+      io.openshift.expose-services="9091:http"
+ENV HOME=/tmp TZ=UTC
+VOLUME /data
+EXPOSE 9091
+USER 65532
+ENTRYPOINT ["/usr/local/bin/pushgateway"]
+CMD ["--persistence.file=/data/metrics"]

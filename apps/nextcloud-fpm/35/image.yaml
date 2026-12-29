@@ -1,0 +1,8 @@
+name: nextcloud-fpm
+version: "35.0.4"
+revision: 2
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://nextcloud.com/install/
+license: AGPL-3.0-or-later
+sha256: 512ba61a58aa033d42c1fe672637c26c3826b78684e18260f1447a55d3d1d5ec   # download.nextcloud.com .sha256

@@ -1,0 +1,8 @@
+name: xwiki
+version: "18.4.10"
+revision: 2
+base: registry.access.redhat.com/ubi10/openjdk-25-runtime:latest
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.xwiki.org
+license: LGPL-2.1-or-later
+sha256: bf6ecb53594fca72c2f9db859f2130cbf1c812805805990467f7f275c59b7dc7   # war; also matches Maven's SHA-1 and XWiki's image

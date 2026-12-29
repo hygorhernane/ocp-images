@@ -1,0 +1,9 @@
+name: hydra
+version: "26.2.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.ory.sh/hydra
+license: Apache-2.0
+sha256_amd64: 88f5112cfa594968592eb4bbba9a0b0274790f4fec909ee5874ae080506cf890   # the project's own checksum list
+sha256_arm64: 4a66a98473030c13cbcc0650ecc7b99a6bc3654b57ca34daac2945013add8616

@@ -1,0 +1,12 @@
+#!/usr/bin/bash
+# Fills an empty volume, takes new versions of the plugins that belong to Openfire, and starts it.
+set -euo pipefail; umask 0002
+v=/var/lib/openfire; h=/opt/openfire; s=/usr/share/openfire
+mkdir -p "$v/embedded-db" "$v/plugins" "$v/conf" "$v/resources/security"
+for f in "$s"/conf/*; do [ -e "$v/conf/${f##*/}" ] || cp "$f" "$v/conf/"; done
+for f in "$h"/resources/security/*; do [ -e "$v/resources/security/${f##*/}" ] || cp -r "$f" "$v/resources/security/"; done
+for d in "$h"/resources/*; do [ "${d##*/}" = security ] || ln -sfn "$d" "$v/resources/${d##*/}"; done
+ln -sfn /tmp "$v/logs"
+rm -rf "$v/plugins/admin"; cp -r "$s/plugins/admin" "$v/plugins/"
+for f in "$s"/plugins/*.jar; do cp "$f" "$v/plugins/${f##*/}.new" && mv "$v/plugins/${f##*/}.new" "$v/plugins/${f##*/}"; done
+exec java -XX:MaxRAMPercentage=70 ${JAVA_OPTS:-} -server -DopenfireHome=/var/lib/openfire -Dopenfire.lib.dir=/opt/openfire/lib -Djava.awt.headless=true -Dlog4j.configurationFile=/opt/openfire/lib/log4j2.xml -Dlog4j2.formatMsgNoLookups=true -Djdk.tls.ephemeralDHKeySize=matched -Djsse.SSLEngine.acceptLargeFragments=true -Djava.net.preferIPv6Addresses=system -jar /opt/openfire/lib/startup.jar "$@"

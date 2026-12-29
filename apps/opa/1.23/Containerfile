@@ -1,0 +1,44 @@
+# Open Policy Agent 1.23.3: decides who may do what, from rules written as code.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; keeps nothing on disk.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip xz unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=1.23.3
+ARG SHA256_AMD64=eb9f15fa31dcef64b0becae753dbd3e27ec6fe7641748614d4ea7903af50bd1c
+ARG SHA256_ARM64=74ebcc877967025eefbf609436ae620470ddb6a504547d577b717c5610fc85c5
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/opa; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/open-policy-agent/opa/releases/download/v${APP_VERSION}/opa_linux_amd64_static" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/open-policy-agent/opa/releases/download/v${APP_VERSION}/opa_linux_arm64_static" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; mv app.dl app/opa; \
+    install -m 0755 "app/opa" /rootfs/usr/local/bin/opa; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/opa/ \;
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=1.23.3
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="opa" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Open Policy Agent ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="opa" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Open Policy Agent ${APP_VERSION}, decides who may do what, from rules written as code" \
+      description="The Open Policy Agent release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Open Policy Agent ${APP_VERSION}" \
+      io.openshift.tags="opa,policy,authorization" \
+      io.openshift.expose-services="8181:http"
+ENV HOME=/tmp TZ=UTC
+EXPOSE 8181
+USER 65532
+ENTRYPOINT ["/usr/local/bin/opa"]
+CMD ["run", "--server", "--addr=0.0.0.0:8181", "--disable-telemetry"]

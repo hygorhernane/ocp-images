@@ -1,0 +1,9 @@
+name: trivy
+version: "0.77.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://trivy.dev
+license: Apache-2.0
+sha256_amd64: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6   # the project's own checksum list
+sha256_arm64: fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595

@@ -1,0 +1,9 @@
+name: beszel
+version: "0.22.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://beszel.dev
+license: MIT
+sha256_amd64: 5d385a58e8a15088934addda65d66ba9833fd7d0fb58af9671cd60bc24439a5c   # the project's own checksum list
+sha256_arm64: 89292308ab721fe4f2fcb203bc997b75b7a2a9b602e5bb5a00d99022eb28173b

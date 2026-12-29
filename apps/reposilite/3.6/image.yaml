@@ -1,0 +1,8 @@
+name: reposilite
+version: "3.6.10"
+revision: 1
+base: registry.access.redhat.com/hi/openjdk:21-runtime   # builder: openjdk:21-runtime-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://reposilite.com
+license: Apache-2.0
+sha256: 9d20b31c8093a591ed600cfa25cdb150e177f4a2671a6e37dccf022068f7ebea

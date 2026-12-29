@@ -1,0 +1,49 @@
+# uptime-kuma: Uptime Kuma (uptime monitoring with status pages) on Red Hat's hardened Node.js 24 (Red Hat Hardened
+# Images). Source from the release tag (commit pinned), server packages from its package-lock (npm ci), the built
+# web front end from the release (digest pinned). Runs as any UID with a read-only root; data in /app/data.
+# Left out from upstream's image: the embedded MariaDB, Chromium (the "real browser" monitor) and Apprise.
+ARG NODE_RELEASE=24
+ARG BASE_IMAGE=registry.access.redhat.com/hi/nodejs:${NODE_RELEASE}
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/nodejs:${NODE_RELEASE}-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=2.5.13
+ARG APP_COMMIT=949f45d0deb5a2d16631e8b4cf1c3e0ac25a8b05
+ARG DIST_SHA256=1b31b32c0973ddab317f1cad577bc4a24f5de836b325c1679cfdedb84ef1bc55
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 git-core gcc-c++ make python3 tar gzip && dnf clean all
+WORKDIR /src
+RUN set -eux; \
+    git -c advice.detachedHead=false clone -q --depth 1 --branch "${APP_VERSION}" https://github.com/louislam/uptime-kuma.git .; \
+    test "$(git rev-parse HEAD)" = "${APP_COMMIT}"; rm -rf .git; \
+    export PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=1 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1; \
+    npm ci --omit=dev --no-audit --no-fund; npm cache clean --force; \
+    curl -fsSL -o /tmp/dist.tgz "https://github.com/louislam/uptime-kuma/releases/download/${APP_VERSION}/dist.tar.gz"; \
+    echo "${DIST_SHA256}  /tmp/dist.tgz" | sha256sum -c -; \
+    rm -rf dist; tar -xzf /tmp/dist.tgz -C /src; test -f dist/index.html; \
+    rm -rf docker test .github .devcontainer extra/healthcheck* 2>/dev/null || true; \
+    mkdir -p data; chgrp -R 0 /src; chmod -R g=u /src; chmod -R a-w /src; chmod 0775 /src/data; chmod 0664 /src/db/*.db
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=2.5.13
+ARG REVISION=2
+COPY --from=builder /src /app
+LABEL org.opencontainers.image.title="uptime-kuma" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Uptime Kuma ${APP_VERSION} on Red Hat's hardened Node.js" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="uptime-kuma" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Uptime Kuma ${APP_VERSION}, uptime monitoring and status pages" \
+      description="Uptime Kuma on Red Hat Hardened Images Node.js 24. No package manager, runs as any UID." \
+      io.k8s.display-name="Uptime Kuma ${APP_VERSION}" \
+      io.openshift.tags="uptime-kuma,monitoring,status-page" \
+      io.openshift.expose-services="3001:http"
+ENV UPTIME_KUMA_IS_CONTAINER=1 DATA_DIR=/app/data/ NODE_ENV=production HOME=/tmp TZ=UTC
+WORKDIR /app
+VOLUME /app/data
+EXPOSE 3001
+USER 65532
+ENTRYPOINT ["node"]
+CMD ["server/server.js"]

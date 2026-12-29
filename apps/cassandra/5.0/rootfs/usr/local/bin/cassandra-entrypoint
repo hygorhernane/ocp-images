@@ -1,0 +1,32 @@
+#!/bin/bash
+# Build Cassandra's configuration in /tmp (the image is read-only) from the defaults, the files in /etc/cassandra and the variables.
+set -euo pipefail
+umask 0007
+if [ $# -gt 0 ] && [ "${1:0:1}" != - ]; then exec "$@"; fi
+mkdir -p "$CASSANDRA_CONF" "$CASSANDRA_LOG_DIR"
+cp -r /opt/cassandra/conf/. "$CASSANDRA_CONF/"; chmod -R u+rwX "$CASSANDRA_CONF"
+[ -d /etc/cassandra ] && cp -rL /etc/cassandra/. "$CASSANDRA_CONF/"
+y=$CASSANDRA_CONF/cassandra.yaml
+ip=${CASSANDRA_LISTEN_ADDRESS:-$(hostname -i | awk '{print $1}')}
+set_(){ if grep -qE "^#? ?$1:" "$y"; then sed -ri "0,/^#? ?$1:.*/s||$1: $2|" "$y"; else echo "$1: $2" >> "$y"; fi; }
+if [ ! -f /etc/cassandra/cassandra.yaml ]; then
+  set_ cluster_name "'${CASSANDRA_CLUSTER_NAME:-Cluster}'"
+  set_ listen_address "$ip"; set_ rpc_address 0.0.0.0; set_ broadcast_rpc_address "${CASSANDRA_BROADCAST_RPC_ADDRESS:-$ip}"
+  set_ endpoint_snitch "${CASSANDRA_ENDPOINT_SNITCH:-GossipingPropertyFileSnitch}"
+  sed -ri "s|- seeds:.*|- seeds: \"${CASSANDRA_SEEDS:-$ip}\"|" "$y"
+  set_ data_file_directories "[/var/lib/cassandra/data]"; set_ commitlog_directory /var/lib/cassandra/commitlog
+  set_ saved_caches_directory /var/lib/cassandra/saved_caches; set_ hints_directory /var/lib/cassandra/hints; set_ cdc_raw_directory /var/lib/cassandra/cdc_raw
+  # 5.0 nests the login settings (class_name below the key): replace the class only
+  python3 - "$y" "${CASSANDRA_AUTHENTICATOR:-PasswordAuthenticator}" "${CASSANDRA_AUTHORIZER:-CassandraAuthorizer}" <<'P'
+import re, sys
+p, a, z = sys.argv[1:]; t = open(p).read()
+for k, v in (('authenticator', a), ('authorizer', z)):
+    t, n = re.subn(rf'(?m)^{k}:(?:[ \t]*\S.*|[ \t]*\n(?:[ \t]+.*\n?)+)', f'{k}:\n  class_name: {v}\n', t, count=1)
+    if not n: t += f'\n{k}:\n  class_name: {v}\n'
+open(p, 'w').write(t)
+P
+  printf 'dc=%s\nrack=%s\n' "${CASSANDRA_DC:-dc1}" "${CASSANDRA_RACK:-rack1}" > "$CASSANDRA_CONF/cassandra-rackdc.properties"
+fi
+[ "$(id -u)" != 0 ] || { echo "don't run Cassandra as root" >&2; exit 1; }
+# -R: Cassandra also refuses the root group, which every OpenShift pod has; the user is not root (checked above).
+exec /opt/cassandra/bin/cassandra -R -f "$@"

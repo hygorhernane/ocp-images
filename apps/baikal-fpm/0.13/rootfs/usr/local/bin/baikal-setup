@@ -1,0 +1,31 @@
+#!/usr/bin/php
+<?php
+// Writes Baikal's settings and makes its SQLite database, once.
+umask(0002);
+function env(string $k, ?string $default = null): string {
+    $v = getenv($k);
+    if ($v !== false && $v !== '') { return $v; }
+    if ($default === null) { fwrite(STDERR, "$k is required\n"); exit(2); }
+    return $default;
+}
+// Run one of the app's own commands (no shell in the image) and return what it printed.
+function run(array $cmd, string $cwd, bool $check = true): string {
+    $p = proc_open($cmd, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => STDERR], $pipes, $cwd);
+    $out = stream_get_contents($pipes[1]); $rc = proc_close($p);
+    if ($check && $rc !== 0) { fwrite(STDERR, substr(trim(strip_tags($out)), -3000) . "\nfailed: " . basename($cmd[1] ?? $cmd[0]) . " (exit $rc)\n"); exit(1); }
+    return $out;
+}
+require '/var/www/html/vendor/autoload.php';
+$file = '/var/baikal/config/baikal.yaml'; $sqlite = '/var/baikal/Specific/db/db.sqlite';
+foreach ([dirname($file), dirname($sqlite)] as $d) { if (!is_dir($d)) { mkdir($d, 0775, true); } }
+if (is_file($file)) { echo "already set up\n"; exit(0); }
+$pass = env('ADMIN_PASSWORD'); $realm = 'BaikalDAV';
+preg_match("/BAIKAL_VERSION['\"], ['\"]([^'\"]+)/", file_get_contents('/var/www/html/Core/Distrib.php'), $v) || exit("version not found\n");
+$db = new PDO('sqlite:' . $sqlite, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$db->exec(file_get_contents('/var/www/html/Core/Resources/Db/SQLite/db.sql'));
+file_put_contents($file, Symfony\Component\Yaml\Yaml::dump([
+    'system' => ['configured_version' => $v[1], 'timezone' => env('TZ_NAME', 'UTC'), 'card_enabled' => true, 'cal_enabled' => true, 'invite_from' => '', 'dav_auth_type' => env('DAV_AUTH', 'Basic'),
+                 'admin_passwordhash' => hash('sha256', "admin:$realm:$pass"), 'failed_access_message' => 'user %u authentication failure for Baikal', 'auth_realm' => $realm, 'base_uri' => ''],
+    'database' => ['encryption_key' => bin2hex(random_bytes(16)), 'backend' => 'sqlite', 'sqlite_file' => $sqlite]], 4));
+chmod($file, 0660);
+echo "set up: sign in at /admin/ as admin\n";

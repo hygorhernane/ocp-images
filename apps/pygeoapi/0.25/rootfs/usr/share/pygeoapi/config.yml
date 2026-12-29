@@ -1,0 +1,19 @@
+# Used when nothing is mounted at /etc/pygeoapi/config.yml
+server:
+  bind: {host: 0.0.0.0, port: 8080}
+  url: ${PYGEOAPI_URL}
+  mimetype: application/json; charset=UTF-8
+  encoding: utf-8
+  gzip: false
+  languages: [en-US]
+  pretty_print: false
+  admin: false
+  limits: {default_items: 20, max_items: 50}
+  map: {url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", attribution: OpenStreetMap contributors}
+logging: {level: ERROR}
+metadata:
+  identification: {title: pygeoapi, description: Geographic data, keywords: [geospatial], keywords_type: theme, terms_of_service: https://creativecommons.org/licenses/by/4.0/, url: https://pygeoapi.io}
+  license: {name: CC-BY 4.0, url: https://creativecommons.org/licenses/by/4.0/}
+  provider: {name: pygeoapi, url: https://pygeoapi.io}
+  contact: {name: Administrator, email: admin@example.com, url: https://pygeoapi.io, role: pointOfContact}
+resources: {}

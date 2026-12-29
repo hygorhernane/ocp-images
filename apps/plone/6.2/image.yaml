@@ -1,0 +1,10 @@
+name: plone
+version: "6.2.4"
+revision: 1
+base: registry.access.redhat.com/hi/python:3.13   # builder: 3.13-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://plone.org
+license: GPL-2.0-only
+sha256: 5cf9ff7b9490d405ce3e356547b086b441e59b7d3d990c92c842e542542b4479   # constraints.txt of the release: the exact version of every package
+relstorage: "4.3.0"
+psycopg2: "2.9.13"

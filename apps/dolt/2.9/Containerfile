@@ -1,0 +1,46 @@
+# Dolt 2.9.1: MySQL-compatible database with Git-style versions.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /var/lib/dolt.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=2.9.1
+ARG SHA256_AMD64=1fec77161092096c88d5e8cc3be777316041c1c45bd9f12df974829cdd64fe73
+ARG SHA256_ARM64=47e97a089555bc77241ebd03562b1617d529dc60d8b45dfe1f94fc69b0ec13ef
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/dolt; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/dolthub/dolt/releases/download/v${APP_VERSION}/dolt-linux-amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/dolthub/dolt/releases/download/v${APP_VERSION}/dolt-linux-arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/dolt-linux-${TARGETARCH}/bin/dolt" /rootfs/usr/local/bin/dolt; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/dolt/ \;; \
+    mkdir -p /rootfs/var/lib/dolt; chmod 0775 /rootfs/var/lib/dolt
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=2.9.1
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="dolt" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Dolt ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="dolt" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Dolt ${APP_VERSION}, MySQL-compatible database with Git-style versions" \
+      description="The Dolt release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Dolt ${APP_VERSION}" \
+      io.openshift.tags="dolt,mysql,database" \
+      io.openshift.expose-services="3306:mysql"
+ENV DOLT_ROOT_PATH=/tmp HOME=/tmp TZ=UTC
+VOLUME /var/lib/dolt
+EXPOSE 3306
+USER 65532
+ENTRYPOINT ["/usr/local/bin/dolt"]
+CMD ["sql-server", "--host=0.0.0.0", "--port=3306", "--data-dir=/var/lib/dolt"]

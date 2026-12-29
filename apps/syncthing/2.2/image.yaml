@@ -1,0 +1,9 @@
+name: syncthing
+version: "2.2.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://syncthing.net
+license: MPL-2.0
+sha256_amd64: 7482a95771c7ac7adf1b59dd1c471ca11ab54387c35557a209d09a7b363dcda4   # GitHub release asset digest
+sha256_arm64: b318c3e4952685cc339587a5039a704e5f6c74fe39dd734b5623306f83ae4a36

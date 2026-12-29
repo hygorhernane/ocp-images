@@ -1,0 +1,9 @@
+name: mediawiki-fpm
+version: "1.47.2"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.mediawiki.org/wiki/Release_notes
+license: GPL-2.0-or-later
+sha256: 9fd4405e6bd85611dbf77c54863d5fe1c41980258a436ed1770b04c862ff8a87   # after checking the release signature
+signing_key: "1D98867E82982C8FE0ABC25F9B69B3109D3BB7B0 (MediaWiki release manager, keys/mediawiki-release.asc)"

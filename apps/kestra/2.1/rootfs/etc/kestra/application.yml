@@ -1,0 +1,18 @@
+datasources:
+  postgres:
+    url: ${DB_URL}
+    driver-class-name: org.postgresql.Driver
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+kestra:
+  server:
+    basic-auth:
+      username: ${KESTRA_ADMIN_EMAIL}
+      password: ${KESTRA_ADMIN_PASSWORD}
+  anonymous-usage-report: {enabled: false}
+  repository: {type: postgres}
+  queue: {type: postgres}
+  storage: {type: local, local: {base-path: /var/kestra/storage}}
+  tasks: {tmp-dir: {path: /tmp/kestra}}
+endpoints:
+  all: {port: 8081}

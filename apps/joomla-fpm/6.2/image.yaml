@@ -1,0 +1,8 @@
+name: joomla-fpm
+version: "6.2.2"
+revision: 2
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/joomla/joomla-cms/releases
+license: GPL-2.0-or-later
+sha256: b8987dfdef77427af23f5133670d847411f922fceefac24154a191905fb32283   # published in the release notes

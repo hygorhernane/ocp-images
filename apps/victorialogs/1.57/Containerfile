@@ -1,0 +1,46 @@
+# VictoriaLogs 1.57.0: log database with LogsQL (single node).
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /vlogs.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=1.57.0
+ARG SHA256_AMD64=f4f6b09eb65ce29570ab80db615c324192069be4eeed80f5db5077bd9ac4273c
+ARG SHA256_ARM64=896d1f0a13f9c40563e947548b113b842cc9d50e1280478cf85404ff7a02fb9b
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/victorialogs; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/VictoriaMetrics/VictoriaLogs/releases/download/v${APP_VERSION}/victoria-logs-linux-amd64-v${APP_VERSION}.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/VictoriaMetrics/VictoriaLogs/releases/download/v${APP_VERSION}/victoria-logs-linux-arm64-v${APP_VERSION}.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/victoria-logs-prod" /rootfs/usr/local/bin/victoria-logs; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/victorialogs/ \;; \
+    mkdir -p /rootfs/vlogs; chmod 0775 /rootfs/vlogs
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=1.57.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="victorialogs" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="VictoriaLogs ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="victorialogs" version="${APP_VERSION}" release="${REVISION}" \
+      summary="VictoriaLogs ${APP_VERSION}, log database with LogsQL (single node)" \
+      description="The VictoriaLogs release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="VictoriaLogs ${APP_VERSION}" \
+      io.openshift.tags="victorialogs,logs" \
+      io.openshift.expose-services="9428:http"
+ENV HOME=/tmp TZ=UTC
+VOLUME /vlogs
+EXPOSE 9428
+USER 65532
+ENTRYPOINT ["/usr/local/bin/victoria-logs"]
+CMD ["-storageDataPath=/vlogs", "-httpListenAddr=:9428"]

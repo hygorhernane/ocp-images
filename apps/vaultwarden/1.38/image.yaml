@@ -1,0 +1,9 @@
+name: vaultwarden
+version: "1.38.0"
+revision: 1
+base: registry.access.redhat.com/hi/core-runtime:2.43   # builder: hi/rust:latest-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/dani-garcia/vaultwarden
+license: AGPL-3.0-only
+sha256: 0a619473e7b66bad9e8c6005a55591a2cd99de21b88fe586b60dd473e46b8c92
+sha256_web_vault: fe02e89015cc97632db06f9f785c189dc421f021f4cbfc9749ef0162ca52c99d

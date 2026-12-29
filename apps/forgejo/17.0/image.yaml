@@ -1,0 +1,8 @@
+name: forgejo
+version: "17.0.5"
+revision: 1
+base: registry.access.redhat.com/hi/git:latest   # builder: latest-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://forgejo.org
+license: GPL-3.0-or-later
+sha256: 01d198eadd0f992aea4c8de3a4719f2639e3475f2252d691f506663e490c865d   # amd64; arm64 in the Containerfile

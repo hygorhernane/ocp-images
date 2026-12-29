@@ -1,0 +1,43 @@
+# Miniflux 2.3.7: minimalist feed reader.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; keeps nothing on disk.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=2.3.7
+ARG SHA256_AMD64=3b42bb6e3137c0990b0c057d2f06843a2d0ddea24ba1d19dd722d3f226819e58
+ARG SHA256_ARM64=480da1196cb609e29faf31d5a3b137fb29cdef378cf106bbff32bc6391683e40
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/miniflux; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/miniflux/v2/releases/download/${APP_VERSION}/miniflux-linux-amd64" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/miniflux/v2/releases/download/${APP_VERSION}/miniflux-linux-arm64" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; mv app.dl app/miniflux; \
+    install -m 0755 "app/miniflux" /rootfs/usr/local/bin/miniflux; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/miniflux/ \;
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=2.3.7
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="miniflux" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Miniflux ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="miniflux" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Miniflux ${APP_VERSION}, minimalist feed reader" \
+      description="The Miniflux release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Miniflux ${APP_VERSION}" \
+      io.openshift.tags="miniflux,rss" \
+      io.openshift.expose-services="8080:http"
+ENV LISTEN_ADDR=0.0.0.0:8080 RUN_MIGRATIONS=1 HOME=/tmp TZ=UTC
+EXPOSE 8080
+USER 65532
+ENTRYPOINT ["/usr/local/bin/miniflux"]

@@ -1,0 +1,8 @@
+name: opensearch
+version: "3.10.1"
+revision: 1
+base: registry.access.redhat.com/hi/openjdk:25-runtime   # builder: openjdk:25-runtime-builder
+platforms: [linux/amd64]   # upstream has arm64 archives too: add their checksums to build them
+upstream: https://opensearch.org
+license: Apache-2.0
+sha512: 5c56533fe5db0cce19655177c752094b85bca90e24ee946a7394bd5b627efc2858d70003677e93e414e16187c9fcf2ced065fc4002570e62f1aee0938913a568

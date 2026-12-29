@@ -1,0 +1,8 @@
+name: wiremock
+version: "3.13.3"
+revision: 1
+base: registry.access.redhat.com/hi/openjdk:21-runtime   # builder: openjdk:21-runtime-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://wiremock.org
+license: Apache-2.0
+sha256: baf145ab716e450b541d29e991d15bd9d54a413ef443c526b0db1298cef6b5ac

@@ -1,0 +1,32 @@
+#!/opt/venv/bin/python3
+"""pycsw-setup                 makes the table for the records, once; waits up to a minute for the database
+pycsw-setup load <folder>   loads all XML files of the folder; records with the same identifier are replaced"""
+import configparser, os, sys, time
+from sqlalchemy import create_engine, inspect
+from sqlalchemy.exc import OperationalError
+from pycsw.core import admin
+from pycsw.core.config import StaticContext
+from pycsw.server import EnvInterpolation
+
+c = configparser.ConfigParser(interpolation=EnvInterpolation())
+c.read(os.environ['PYCSW_CONFIG'])
+url, table = c.get('repository', 'database'), c.get('repository', 'table')
+if sys.argv[1:2] == ['load'] and len(sys.argv) == 3:
+    print(len(admin.load_records(StaticContext(), url, table, sys.argv[2], recursive=True, force_update=True)), 'files loaded')
+    sys.exit()
+if sys.argv[1:]:
+    sys.exit(__doc__)
+for i in range(30):
+    try:
+        there = inspect(create_engine(url)).has_table(table)
+        break
+    except OperationalError as e:
+        last = e
+        time.sleep(2)
+else:
+    sys.exit(f'the database does not answer: {type(last.orig).__name__}')
+if there:
+    print('the table exists: nothing to do')
+else:
+    admin.setup_db(url, table, c.get('server', 'home'), create_plpythonu_functions=False)
+    print('the table is made')

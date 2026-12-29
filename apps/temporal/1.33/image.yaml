@@ -1,0 +1,9 @@
+name: temporal
+version: "1.33.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://temporal.io
+license: MIT
+sha256_amd64: 71914205fa84166d34900eba3d7a4f0769051aef30578acfefb5e9a4676e89ff   # the project's own checksum list
+sha256_arm64: 9a786c4a3a590ba7b487f15a94a1a51769f253e541d941779e4912c526c8e887

@@ -1,0 +1,39 @@
+# Default configuration. Mount your own file, or set variables: HEADSCALE_SERVER_URL, HEADSCALE_DNS_BASE_DOMAIN and so on.
+server_url: http://127.0.0.1:8080   # the public address of the Route: set it
+listen_addr: 0.0.0.0:8080
+metrics_listen_addr: 0.0.0.0:9090
+grpc_listen_addr: 0.0.0.0:50443
+grpc_allow_insecure: false
+noise:
+  private_key_path: /var/lib/headscale/noise_private.key
+prefixes:
+  v4: 100.64.0.0/10
+  v6: fd7a:115c:a1e0::/48
+  allocation: sequential
+derp:
+  server:
+    enabled: false
+  urls:
+    - https://controlplane.tailscale.com/derpmap/default   # Tailscale's relays: the pod must reach this address
+  paths: []
+  auto_update_enabled: true
+  update_frequency: 3h
+disable_check_updates: true
+database:
+  type: sqlite
+  sqlite:
+    path: /var/lib/headscale/db.sqlite
+    write_ahead_log: true
+log:
+  level: info
+  format: text
+policy:
+  mode: database
+dns:
+  magic_dns: true
+  base_domain: tail.internal
+  override_local_dns: false
+  nameservers:
+    global: []
+unix_socket: /tmp/headscale.sock
+unix_socket_permission: "0770"

@@ -1,0 +1,1752 @@
+# What hack/smoke-test.py does with each image. Steps: an HTTP request (path, method, body, headers, auth, status, want = pattern, save = values for later
+# as ${name}), "exec" (a command in the app's container), "run" (a command in another image, same pod) or "restart". Data written before a restart must
+# still be there after it.
+helpers:
+  postgres:
+    image: registry.access.redhat.com/hi/postgresql:18
+    env: {POSTGRES_USER: app, POSTGRES_PASSWORD: secret, POSTGRES_DB: app}
+    ready: [psql, -h, 127.0.0.1, -U, app, -d, app, -c, select 1]
+  mariadb:
+    image: registry.access.redhat.com/hi/mariadb:11.8
+    env: {MARIADB_USER: app, MARIADB_PASSWORD: secret, MARIADB_DATABASE: app, MARIADB_ROOT_PASSWORD: secret}
+    ready: [mariadb, -h, 127.0.0.1, -uapp, -psecret, app, -e, select 1]
+  nginx:
+    image: registry.access.redhat.com/hi/nginx:latest
+    files: {/etc/nginx/nginx.conf: "pid /tmp/n.pid; error_log stderr; events {} http { access_log off; server { listen 8080; location /stub_status { stub_status; } } }"}
+  valkey:
+    image: registry.access.redhat.com/hi/valkey:latest
+    ready: [valkey-cli, ping]
+  kafka:
+    image: registry.access.redhat.com/hi/kafka:4.4
+    ready: [bash, -c, '/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server 127.0.0.1:9092']
+  opensearch:
+    image: docker.io/opensearchproject/opensearch:3.10.0
+    env: {discovery.type: single-node, OPENSEARCH_INITIAL_ADMIN_PASSWORD: Lab-Passw0rd-73!, OPENSEARCH_JAVA_OPTS: -Xms1g -Xmx1g, DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI: 'true'}
+  mysql:
+    image: docker.io/library/mysql:8.4
+    env: {MYSQL_DATABASE: app, MYSQL_USER: app, MYSQL_PASSWORD: secret, MYSQL_RANDOM_ROOT_PASSWORD: 'yes'}
+    ready: [mysqladmin, ping, -h, 127.0.0.1, -uapp, -psecret]
+  plone:
+    image: localhost/ocp/plone:6.2.4-1
+    env: {CREATE_SITE: 'true', ADMIN_PASSWORD: lab-Passw0rd-1, SITE_TITLE: Portal do laboratorio, SITE_LANGUAGE: pt-br}
+    ready: [python, -c, 'import urllib.request as u; u.urlopen("http://127.0.0.1:8080/Plone")']
+  postgis:
+    image: docker.io/postgis/postgis:18-3.6
+    env: {POSTGRES_USER: app, POSTGRES_PASSWORD: secret, POSTGRES_DB: app}
+    ready: [psql, -h, 127.0.0.1, -U, app, -d, app, -c, 'select postgis_version()']
+  woodpecker:
+    image: localhost/ocp/woodpecker-server:3.21.0-1
+    env: &woodpecker {WOODPECKER_HOST: 'http://127.0.0.1:8000', WOODPECKER_AGENT_SECRET: lab-agent-secret, WOODPECKER_OPEN: 'true', WOODPECKER_FORGEJO: 'true', WOODPECKER_FORGEJO_URL: 'http://127.0.0.1:3000', WOODPECKER_FORGEJO_CLIENT: id, WOODPECKER_FORGEJO_SECRET: secret}
+  temporal-dev:
+    image: docker.io/temporalio/temporal:latest
+    args: [server, start-dev, --headless, --ip, 0.0.0.0]
+  httpd:
+    image: docker.io/library/httpd:2.4
+    files:
+      /usr/local/apache2/conf/httpd.conf: |
+        ServerName localhost
+        Listen 8080
+        PidFile /tmp/httpd.pid
+        LoadModule unixd_module modules/mod_unixd.so
+        LoadModule mpm_event_module modules/mod_mpm_event.so
+        LoadModule authz_core_module modules/mod_authz_core.so
+        LoadModule status_module modules/mod_status.so
+        ExtendedStatus On
+        ErrorLog /proc/self/fd/2
+        <Location /server-status>
+          SetHandler server-status
+        </Location>
+  memcached:
+    image: docker.io/library/memcached:1.6
+  mongo:
+    image: docker.io/library/mongo:8.0
+    ready: [mongosh, --quiet, --eval, 'db.runCommand({ping: 1}).ok']
+  dgraph-zero:
+    image: localhost/ocp/dgraph:25.5.2-1
+    args: [zero, '--my=127.0.0.1:5080', '--telemetry=reports=false;sentry=false;']
+  lldap:
+    image: localhost/ocp/lldap:0.6.4-1
+    env: {LLDAP_LDAP_BASE_DN: 'dc=example,dc=com', LLDAP_LDAP_USER_PASS: lab-Passw0rd-1, LLDAP_JWT_SECRET: lab-jwt-secret-0123456789, LLDAP_KEY_SEED: lab-key-seed-0123456789, LLDAP_DATABASE_URL: 'sqlite:///tmp/users.db?mode=rwc'}
+
+openbao:
+  port: 8200
+  volumes: [data:/openbao/data]
+  steps:
+  - {path: /v1/sys/health, status: 501, want: '"initialized":false'}
+  - {say: init, method: PUT, path: /v1/sys/init, body: {secret_shares: 1, secret_threshold: 1}, save: {key: '"keys_base64":\["([^"]+)"', root: '"root_token":"([^"]+)"'}}
+  - {say: unseal, method: PUT, path: /v1/sys/unseal, body: {key: '${key}'}, want: '"sealed":false'}
+  - {say: enable kv, path: /v1/sys/mounts/kv, body: {type: kv}, headers: {X-Vault-Token: '${root}'}, status: 204, wait: 15}
+  - {say: write a secret, path: /v1/kv/db, body: {password: olá}, headers: {X-Vault-Token: '${root}'}, status: 204}
+  - restart: true
+  - {say: unseal again, method: PUT, path: /v1/sys/unseal, body: {key: '${key}'}, want: '"sealed":false'}
+  - {say: read it back, path: /v1/kv/db, headers: {X-Vault-Token: '${root}'}, want: 'password":"ol', wait: 15}
+  - {say: web page, path: /ui/, want: '<html'}
+victoriametrics:
+  port: 8428
+  volumes: [data:/storage]
+  steps:
+  - {path: /health, want: OK}
+  - {say: write a metric, path: /api/v1/import/prometheus, body: "lab_metric{app=\"smoke\"} 42\n", status: 204}
+  - {say: flush, method: POST, path: /internal/force_flush}
+  - {say: query, path: '/api/v1/query?query=lab_metric&latency_offset=1ms', want: '"42"', wait: 40}
+  - restart: true
+  - {say: still there, path: '/api/v1/export?match[]=lab_metric', want: '"values":\[42\]'}
+  - {say: web page, path: /vmui/, want: '<html'}
+victorialogs:
+  port: 9428
+  volumes: [data:/vlogs]
+  steps:
+  - {path: /health, want: OK}
+  - {say: write a log line, path: '/insert/jsonline?_stream_fields=app&_time_field=date&_msg_field=log', body: "{\"log\":\"hello smoke\",\"date\":\"0\",\"app\":\"lab\"}\n", headers: {Content-Type: application/stream+json}}
+  - {say: query, path: '/select/logsql/query?query=smoke', want: hello smoke, wait: 15}
+  - restart: true
+  - {say: still there, path: '/select/logsql/query?query=smoke', want: hello smoke, wait: 15}
+openfga:
+  port: 8080
+  needs: [postgres]
+  env: {OPENFGA_DATASTORE_ENGINE: postgres, OPENFGA_DATASTORE_URI: 'postgres://app:secret@127.0.0.1:5432/app?sslmode=disable'}
+  before: [{args: [migrate]}]
+  steps:
+  - {path: /healthz, want: SERVING}
+  - {say: create a store, path: /stores, body: {name: lab}, status: 201, save: {id: '"id":"([^"]+)"'}}
+  - {say: write a model, path: '/stores/${id}/authorization-models', body: {schema_version: '1.1', type_definitions: [{type: user}, {type: doc, relations: {reader: {this: {}}}, metadata: {relations: {reader: {directly_related_user_types: [{type: user}]}}}}]}, status: 201}
+  - {say: write a tuple, path: '/stores/${id}/write', body: {writes: {tuple_keys: [{user: 'user:ana', relation: reader, object: 'doc:1'}]}}}
+  - {say: check allowed, path: '/stores/${id}/check', body: {tuple_key: {user: 'user:ana', relation: reader, object: 'doc:1'}}, want: '"allowed":true'}
+  - {say: check refused, path: '/stores/${id}/check', body: {tuple_key: {user: 'user:rui', relation: reader, object: 'doc:1'}}, want: '"allowed":false'}
+step-ca:
+  port: 9000
+  scheme: https
+  volumes: [data:/home/step]
+  files: {/etc/step-ca/password: lab-password}
+  before: [{entry: step, files: {/etc/step-ca/password: lab-password}, args: [ca, init, --name, Lab CA, --dns, localhost, --address, ':9000', --provisioner, admin, --password-file, /etc/step-ca/password, --provisioner-password-file, /etc/step-ca/password, --deployment-type, standalone, --acme]}]
+  steps:
+  - {path: /health, want: ok}
+  - {say: issue a certificate, exec: [step, ca, certificate, --force, --provisioner, admin, --provisioner-password-file, /etc/step-ca/password, --ca-url, 'https://localhost:9000', --root, /home/step/certs/root_ca.crt, app.example.com, /tmp/app.crt, /tmp/app.key], want: 'Private Key'}
+  - {say: verify it, exec: [step, certificate, verify, /tmp/app.crt, --roots, /home/step/certs/root_ca.crt]}
+  - {say: ACME directory, path: /acme/acme/directory, want: newOrder}
+zitadel:
+  port: 8080
+  needs: [postgres]
+  start: 120
+  env: {ZITADEL_MASTERKEY: 0123456789abcdef0123456789abcdef, ZITADEL_DATABASE_POSTGRES_HOST: 127.0.0.1, ZITADEL_DATABASE_POSTGRES_PORT: '5432', ZITADEL_DATABASE_POSTGRES_DATABASE: zitadel, ZITADEL_DATABASE_POSTGRES_USER_USERNAME: zitadel, ZITADEL_DATABASE_POSTGRES_USER_PASSWORD: secret2, ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE: disable, ZITADEL_DATABASE_POSTGRES_ADMIN_USERNAME: app, ZITADEL_DATABASE_POSTGRES_ADMIN_PASSWORD: secret, ZITADEL_DATABASE_POSTGRES_ADMIN_SSL_MODE: disable, ZITADEL_EXTERNALDOMAIN: localhost, ZITADEL_EXTERNALSECURE: 'false', ZITADEL_TLS_ENABLED: 'false', ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED: 'false'}
+  args: [start-from-init, --masterkeyFromEnv, --tlsMode, disabled]
+  steps:
+  - {path: /debug/ready, want: ok}
+  - {say: OIDC discovery, path: /.well-known/openid-configuration, headers: {Host: 'localhost:8080'}, want: token_endpoint}
+  - {say: console, path: /ui/console/, headers: {Host: 'localhost:8080'}, want: '<html'}
+ntfy:
+  port: 8080
+  volumes: [data:/var/lib/ntfy]
+  steps:
+  - {path: /v1/health, want: 'true'}
+  - {say: publish, path: /lab, body: backup done, want: '"id"'}
+  - restart: true
+  - {say: still there, path: '/lab/json?poll=1', want: backup done}
+  - {say: web page, path: /app, status: [200, 302, 404]}
+miniflux:
+  port: 8080
+  needs: [postgres]
+  env: {DATABASE_URL: 'postgres://app:secret@127.0.0.1/app?sslmode=disable', CREATE_ADMIN: '1', ADMIN_USERNAME: admin, ADMIN_PASSWORD: lab-password}
+  steps:
+  - {path: /healthcheck, want: OK}
+  - {say: sign in, path: /v1/me, auth: 'admin:lab-password', want: '"username":"admin"'}
+  - {say: create a category, path: /v1/categories, auth: 'admin:lab-password', body: {title: Lab}, status: 201, want: Lab}
+  - {say: wrong password refused, path: /v1/me, auth: 'admin:no', status: 401}
+memos:
+  port: 5230
+  volumes: [data:/var/opt/memos]
+  steps:
+  - {path: /healthz, want: 'ready'}
+  - {say: web page, path: /, want: '<html'}
+  - {say: first account, path: /api/users, body: {username: admin, password: lab-password, role: ADMIN, state: NORMAL}, want: admin}
+  - restart: true
+  - {say: account still there, path: /api/auth/signin, body: {passwordCredentials: {username: admin, password: lab-password}}, want: admin}
+mailpit:
+  port: 8025
+  volumes: [data:/data]
+  steps:
+  - {path: /readyz}
+  - {say: send a mail, exec: [mailpit, sendmail, -S, '127.0.0.1:1025', -f, a@example.com, b@example.com], stdin: "Subject: Smoke\nTo: b@example.com\n\nHello\n"}
+  - {say: mail arrived, path: /api/v1/messages, want: '"Subject":"Smoke"'}
+  - restart: true
+  - {say: still there, path: /api/v1/messages, want: '"Subject":"Smoke"'}
+versitygw:
+  port: 7070
+  volumes: [data:/data]
+  env: {ROOT_ACCESS_KEY: lab, ROOT_SECRET_KEY: lab-secret, VGW_HEALTH: /health}
+  steps:
+  - {path: /health}
+  - {say: 'bucket, upload, download', image: docker.io/rclone/rclone:latest, env: &s3 {RCLONE_CONFIG_S_TYPE: s3, RCLONE_CONFIG_S_PROVIDER: Other, RCLONE_CONFIG_S_ENDPOINT: 'http://127.0.0.1:7070', RCLONE_CONFIG_S_ACCESS_KEY_ID: lab, RCLONE_CONFIG_S_SECRET_ACCESS_KEY: lab-secret}, entry: sh, run: [-c, 'echo hello-s3 > /tmp/f && rclone mkdir s:lab && rclone copy /tmp/f s:lab/dir && rclone cat s:lab/dir/f'], want: hello-s3, wait: 60}
+  - {say: wrong key refused, path: /lab, status: 403}
+zot:
+  port: 5000
+  volumes: [data:/var/lib/registry]
+  steps:
+  - {path: /v2/}
+  - {say: push an image, image: quay.io/skopeo/stable:latest, entry: skopeo, run: [copy, --remove-signatures, --dest-tls-verify=false, 'docker://registry.access.redhat.com/hi/static:latest', 'docker://127.0.0.1:5000/lab/static:1'], wait: 90}
+  - restart: true
+  - {say: listed, path: /v2/_catalog, want: lab/static}
+  - {say: manifest, path: /v2/lab/static/manifests/1, headers: {Accept: 'application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'}, want: layers}
+  - {say: web page, path: /, want: '<html'}
+gotify:
+  port: 8080
+  volumes: [data:/app/data]
+  env: {GOTIFY_DEFAULTUSER_PASS: lab-password}
+  steps:
+  - {path: /health, want: green}
+  - {say: version, path: /version, want: '"version":"3\.2\.0"'}
+  - {say: create an app, path: /application, auth: 'admin:lab-password', body: {name: lab}, want: token, save: {t: '"token":"([^"]+)"'}}
+  - {say: send, path: '/message?token=${t}', body: {message: backup done}, want: '"id"'}
+  - restart: true
+  - {say: still there, path: /message, auth: 'admin:lab-password', want: backup done}
+  - {say: default password refused, path: /message, auth: 'admin:admin', status: 401}
+rest-server:
+  port: 8000
+  volumes: [data:/data]
+  files: {/data/.htpasswd: "lab:$2y$05$c4WoMPo3SXsafkva.HHa6uXQZWr7oboPiC2bT/r7q1BB8I2s0BRqC\n"}
+  steps:
+  - {path: /, status: 401}
+temporal:
+  port: 7243
+  needs: [postgres]
+  env: &temporal {DB: postgres12, POSTGRES_SEEDS: 127.0.0.1, DB_PORT: '5432', POSTGRES_USER: app, POSTGRES_PWD: secret, DBNAME: app, VISIBILITY_DBNAME: visibility, NUM_HISTORY_SHARDS: '4'}
+  prepare_postgres: [[psql, -h, 127.0.0.1, -U, app, -d, app, -c, create database visibility]]
+  before:
+  - {entry: temporal-sql-tool, args: [--plugin, postgres12, --ep, 127.0.0.1, -p, 5432, -u, app, --pw, secret, --db, app, setup-schema, -v, '0.0']}
+  - {entry: temporal-sql-tool, args: [--plugin, postgres12, --ep, 127.0.0.1, -p, 5432, -u, app, --pw, secret, --db, app, update-schema, --schema-name, postgresql/v12/temporal]}
+  - {entry: temporal-sql-tool, args: [--plugin, postgres12, --ep, 127.0.0.1, -p, 5432, -u, app, --pw, secret, --db, visibility, setup-schema, -v, '0.0']}
+  - {entry: temporal-sql-tool, args: [--plugin, postgres12, --ep, 127.0.0.1, -p, 5432, -u, app, --pw, secret, --db, visibility, update-schema, --schema-name, postgresql/v12/visibility]}
+  steps:
+  - {path: /api/v1/system-info, want: serverVersion, start: 90}
+  - {say: create a namespace, path: /api/v1/namespaces, body: {namespace: lab, workflowExecutionRetentionPeriod: 86400s}, wait: 30}
+  - {say: start a workflow, path: /api/v1/namespaces/lab/workflows/w1, body: {workflowType: {name: Hello}, taskQueue: {name: q}}, want: runId, wait: 40}
+  - {say: find it, path: /api/v1/namespaces/lab/workflows, want: '"w1"', wait: 30}
+meilisearch:
+  port: 7700
+  volumes: [data:/meili_data]
+  env: {MEILI_MASTER_KEY: lab-master-key-0123456789}
+  steps:
+  - {path: /health, want: available}
+  - {say: add documents, path: /indexes/books/documents, body: [{id: 1, title: Memórias Póstumas}, {id: 2, title: Dom Casmurro}], headers: &meili {Authorization: Bearer lab-master-key-0123456789}, status: 202}
+  - {say: search with a typo, path: /indexes/books/search, body: {q: casmuro}, headers: *meili, want: Dom Casmurro, wait: 20}
+  - restart: true
+  - {say: still there, path: /indexes/books/search, body: {q: memorias}, headers: *meili, want: Póstumas}
+  - {say: no key refused, path: /indexes, status: 401}
+trivy:
+  port: 4954
+  start: 150
+  volumes: [data:/var/lib/trivy]
+  steps:
+  - {path: /healthz, want: ok}
+  - {say: scan through the server, exec: [trivy, image, --server, 'http://127.0.0.1:4954', --scanners, vuln, --format, json, --quiet, --image-src, remote, registry.access.redhat.com/hi/static:latest], want: '"SchemaVersion"', wait: 60}
+postgres-exporter:
+  port: 9187
+  needs: [postgres]
+  env: {DATA_SOURCE_URI: '127.0.0.1:5432/app?sslmode=disable', DATA_SOURCE_USER: app, DATA_SOURCE_PASS: secret}
+  steps: [{path: /metrics, want: 'pg_up 1.*pg_static|pg_static.*pg_up 1'}]
+mysqld-exporter:
+  port: 9104
+  needs: [mariadb]
+  env: {MYSQLD_EXPORTER_PASSWORD: secret}
+  args: ['--mysqld.address=127.0.0.1:3306', --mysqld.username=root]
+  steps: [{path: /metrics, want: mysql_up 1}]
+redis-exporter:
+  port: 9121
+  needs: [valkey]
+  env: {REDIS_ADDR: 'redis://127.0.0.1:6379'}
+  steps: [{path: /metrics, want: redis_up 1}]
+pushgateway:
+  port: 9091
+  volumes: [data:/data]
+  steps:
+  - {path: /-/ready, want: OK}
+  - {say: push, path: /metrics/job/backup, body: "backup_ok 1\n", status: [200, 202]}
+  - {say: read, path: /metrics, want: 'backup_ok\{.*job="backup".*\} 1'}
+  - restart: true
+  - {say: still there, path: /metrics, want: 'backup_ok\{.*job="backup".*\} 1'}
+statsd-exporter:
+  port: 9102
+  steps:
+  - {path: /metrics, want: statsd_exporter_build_info}
+  - {say: send a counter, image: registry.access.redhat.com/ubi10/ubi-minimal:latest, entry: bash, run: [-c, 'echo "lab.hits:3|c" > /dev/tcp/127.0.0.1/9125']}
+  - {say: read it, path: /metrics, want: lab_hits 3}
+nginx-exporter:
+  port: 9113
+  needs: [nginx]
+  args: ['--nginx.scrape-uri=http://127.0.0.1:8080/stub_status']
+  steps: [{path: /metrics, want: nginx_up 1}]
+dolt:
+  volumes: [data:/var/lib/dolt]
+  env: {DOLT_ROOT_PASSWORD: secret, DOLT_ROOT_HOST: '%'}
+  steps:
+  - {say: 'create, insert, commit', image: registry.access.redhat.com/hi/mariadb:11.8, entry: mariadb, run: &dolt [-h, 127.0.0.1, -uroot, -psecret, --skip-ssl, -e, "create database lab; use lab; create table t (id int primary key, n varchar(20)); insert into t values (1,'olá'); call dolt_commit('-Am','first'); select * from dolt_log"], want: first, wait: 40}
+  - restart: true
+  - {say: still there, image: registry.access.redhat.com/hi/mariadb:11.8, entry: mariadb, run: [-h, 127.0.0.1, -uroot, -psecret, --skip-ssl, -e, select n from lab.t], want: olá, wait: 40}
+  - {say: wrong password refused, image: registry.access.redhat.com/hi/mariadb:11.8, entry: mariadb, run: [-h, 127.0.0.1, -uroot, -pno, --skip-ssl, -e, select 1], want: denied, may_fail: true}
+clickhouse:
+  port: 8123
+  volumes: [data:/var/lib/clickhouse]
+  env: {CLICKHOUSE_PASSWORD: secret}
+  steps:
+  - {path: /ping, want: Ok}
+  - {say: create a table, path: /, body: 'create table t (id UInt32, n String) engine=MergeTree order by id', auth: 'default:secret'}
+  - {say: insert, path: /, body: 'insert into t select number, toString(number) from numbers(100000)', auth: 'default:secret'}
+  - restart: true
+  - {say: still there, path: /, body: 'select count(), sum(id) from t', auth: 'default:secret', want: "100000\t4999950000"}
+  - {say: no password refused, path: /, body: select 1, status: [401, 403, 516]}
+wiremock:
+  port: 8080
+  volumes: [data:/home/wiremock]
+  steps:
+  - {path: /__admin/health, want: healthy}
+  - {say: create a stub, path: /__admin/mappings, body: {persistent: true, request: {method: GET, url: /hello}, response: {status: 200, body: olá}}, status: 201}
+  - {say: call it, path: /hello, want: olá}
+  - restart: true
+  - {say: still there, path: /hello, want: olá}
+zipkin:
+  port: 9411
+  steps:
+  - {path: /health, want: UP}
+  - {say: send a trace, path: /api/v2/spans, body: '[{"traceId":"5982fe77008310cc80f1da5e10147517","id":"90394f6bcffb5d13","name":"smoke","timestamp":1700000000000000,"duration":1000,"localEndpoint":{"serviceName":"lab"}}]', headers: {Content-Type: application/json}, status: 202}
+  - {say: read it, path: /api/v2/trace/5982fe77008310cc80f1da5e10147517, want: smoke}
+  - {say: web page, path: /zipkin/, want: '<html'}
+kafka-ui:
+  port: 8080
+  start: 90
+  needs: [kafka]
+  env: {KAFKA_CLUSTERS_0_NAME: lab, KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: '127.0.0.1:9092'}
+  steps:
+  - {path: /actuator/health, want: UP}
+  - {say: cluster online, path: /api/clusters, want: '"status":"ONLINE"', wait: 60}
+  - {say: create a topic, path: /api/clusters/lab/topics, body: {name: smoke, partitions: 1, replicationFactor: 1}, want: smoke, wait: 20}
+  - {say: web page, path: /, want: '<html'}
+nessie:
+  port: 19120
+  needs: [postgres]
+  env: {NESSIE_VERSION_STORE_TYPE: JDBC2, NESSIE_VERSION_STORE_PERSIST_JDBC_DATASOURCE: postgresql, QUARKUS_DATASOURCE_POSTGRESQL_JDBC_URL: 'jdbc:postgresql://127.0.0.1:5432/app', QUARKUS_DATASOURCE_POSTGRESQL_USERNAME: app, QUARKUS_DATASOURCE_POSTGRESQL_PASSWORD: secret}
+  steps:
+  - {path: /api/v2/config, want: defaultBranch}
+  - {say: create a branch, path: '/api/v2/trees?name=lab&type=BRANCH', body: {type: BRANCH, name: main, hash: 2e1cfa82b035c26cbbbdae632cea070514eb8b773f616aaeaf668e2f0be8f10d}, want: '"lab"'}
+  - restart: true
+  - {say: still there, path: /api/v2/trees, want: '"lab"'}
+metabase:
+  port: 3000
+  start: 150
+  needs: [postgres]
+  env: {MB_DB_TYPE: postgres, MB_DB_HOST: 127.0.0.1, MB_DB_PORT: '5432', MB_DB_DBNAME: app, MB_DB_USER: app, MB_DB_PASS: secret, MB_ENCRYPTION_SECRET_KEY: lab-lab-lab-lab-lab-lab}
+  steps:
+  - {path: /api/health, want: '"ok"'}
+  - {say: setup token, path: /api/session/properties, want: '"tag":"v0.66.3"', save: {t: '"setup-token":"([^"]+)"'}}
+  - {say: first account, path: /api/setup, body: {token: '${t}', user: {first_name: Lab, last_name: Lab, email: lab@example.com, password: Lab-passw0rd-1}, prefs: {site_name: Lab, allow_tracking: false}}, save: {s: '"id":"([^"]+)"'}, wait: 20}
+  - {say: sample question, path: /api/dataset, headers: {X-Metabase-Session: '${s}'}, body: {database: 1, type: native, native: {query: select count(*) from orders}}, status: [200, 202], want: '18760', wait: 60}
+dependency-track:
+  port: 8080
+  start: 150
+  needs: [postgres]
+  volumes: [data:/data]
+  env: {DT_DATASOURCE_URL: 'jdbc:postgresql://127.0.0.1:5432/app', DT_DATASOURCE_USERNAME: app, DT_DATASOURCE_PASSWORD: secret}
+  steps:
+  - {path: /api/version, want: '5\.2\.3'}
+  - {say: change the first password, path: /api/v1/user/forceChangePassword, form: true, body: {username: admin, password: admin, newPassword: lab-password, confirmPassword: lab-password}, wait: 30}
+  - {say: sign in, path: /api/v1/user/login, form: true, body: {username: admin, password: lab-password}, save: {t: '^(\S+)'}}
+  - {say: create a project, method: PUT, path: /api/v1/project, headers: {Authorization: 'Bearer ${t}'}, body: {name: lab, version: '1'}, status: 201, want: uuid}
+  - {say: list it, path: /api/v1/project, headers: {Authorization: 'Bearer ${t}'}, want: '"lab"'}
+dependency-track-frontend:
+  port: 8080
+  steps:
+  - {path: /healthz, want: ok}
+  - {say: page, path: /, want: Dependency-Track}
+  - {say: a deep link, path: /projects/1, want: Dependency-Track}
+  - {say: settings file, path: /static/config.json, want: API_BASE_URL}
+polaris:
+  port: 8181
+  start: 90
+  needs: [postgres]
+  env: {POLARIS_PERSISTENCE_TYPE: relational-jdbc, QUARKUS_DATASOURCE_JDBC_URL: 'jdbc:postgresql://127.0.0.1:5432/app', QUARKUS_DATASOURCE_USERNAME: app, QUARKUS_DATASOURCE_PASSWORD: secret}
+  prepare_postgres: [[psql, -h, 127.0.0.1, -U, app, -d, app, -c, create schema polaris_schema]]
+  before: [{entry: java, args: [-jar, /opt/polaris/admin/quarkus-run.jar, bootstrap, -r, POLARIS, -c, 'POLARIS,root,lab-secret']}]
+  steps:
+  - {say: token, path: /api/catalog/v1/oauth/tokens, form: true, body: {grant_type: client_credentials, client_id: root, client_secret: lab-secret, scope: 'PRINCIPAL_ROLE:ALL'}, save: {t: '"access_token":"([^"]+)"'}}
+  - {say: create a catalog, path: /api/management/v1/catalogs, headers: {Authorization: 'Bearer ${t}'}, body: {catalog: {name: lab, type: INTERNAL, properties: {default-base-location: 's3://lab/'}, storageConfigInfo: {storageType: S3, allowedLocations: ['s3://lab/'], roleArn: 'arn:aws:iam::123456789012:role/lab'}}}, status: 201}
+  - {say: list it, path: /api/management/v1/catalogs, headers: {Authorization: 'Bearer ${t}'}, want: '"lab"'}
+questdb:
+  port: 9000
+  volumes: [data:/var/lib/questdb]
+  steps:
+  - {say: version, path: '/exec?query=select%20build()', want: '10\.4\.0'}
+  - {say: create a table, path: '/exec?query=create%20table%20t%20(ts%20timestamp,%20v%20double)%20timestamp(ts)%20partition%20by%20day%20wal', want: OK}
+  - {say: insert, path: '/exec?query=insert%20into%20t%20select%20timestamp_sequence(0,1000000),%20x%20from%20long_sequence(1000)', want: OK}
+  - {say: count, path: '/exec?query=select%20count()%20from%20t', want: '\[\[1000\]\]', wait: 20}
+  - restart: true
+  - {say: still there, path: '/exec?query=select%20count()%20from%20t', want: '\[\[1000\]\]'}
+  - {say: web console, path: /index.html, want: '<html'}
+zookeeper:
+  port: 8080
+  volumes: [data:/data, log:/datalog]
+  steps:
+  - {path: /commands/ruok, want: ruok}
+  - {say: create a node, exec: [zkCli.sh, -server, '127.0.0.1:2181', create, /lab, hello], want: Created /lab, wait: 20}
+  - restart: true
+  - {say: still there, exec: [zkCli.sh, -server, '127.0.0.1:2181', get, /lab], want: hello, wait: 40}
+artemis:
+  port: 8161
+  start: 90
+  volumes: [data:/var/lib/artemis]
+  env: {ARTEMIS_PASSWORD: secret}
+  steps:
+  - {path: /console/, status: [200, 302]}
+  - {say: send 50 messages, exec: [/var/lib/artemis/broker/bin/artemis, producer, --url, 'tcp://127.0.0.1:61616', --user, artemis, --password, secret, --destination, 'queue://lab', --message-count, 50], want: 'Produced: 50', wait: 30}
+  - restart: true
+  - {say: receive them after the restart, exec: [/var/lib/artemis/broker/bin/artemis, consumer, --url, 'tcp://127.0.0.1:61616', --user, artemis, --password, secret, --destination, 'queue://lab', --message-count, 50, --receive-timeout, 5000], want: 'Consumed: 50', wait: 60}
+  - {say: wrong password refused, exec: [/var/lib/artemis/broker/bin/artemis, producer, --url, 'tcp://127.0.0.1:61616', --user, artemis, --password, 'no', --message-count, 1], want: 'AMQ229031|Unable to validate|security', may_fail: true}
+cassandra:
+  volumes: [data:/var/lib/cassandra]
+  env: {MAX_HEAP_SIZE: 1G}
+  steps:
+  - {say: 'keyspace, table, row', exec: [cqlsh, -u, cassandra, -p, cassandra, 127.0.0.1, -e, "create keyspace if not exists lab with replication={'class':'SimpleStrategy','replication_factor':1}; create table if not exists lab.t (id int primary key, n text); insert into lab.t (id,n) values (1,'olá'); select n from lab.t"], want: olá, wait: 120}
+  - restart: true
+  - {say: still there, exec: [cqlsh, -u, cassandra, -p, cassandra, 127.0.0.1, -e, select n from lab.t], want: olá, wait: 120}
+  - {say: wrong password refused, exec: [cqlsh, -u, cassandra, -p, 'no', 127.0.0.1, -e, select now() from system.local], want: '(?i)bad credentials|incorrect', may_fail: true}
+trino:
+  port: 8080
+  start: 120
+  volumes: [data:/data/trino]
+  steps:
+  - {path: /v1/info, want: '"starting":false'}
+  - {say: join two tables, exec: [trino, --execute, "select r.name, count(*) from tpch.sf1.nation n join tpch.sf1.region r on n.regionkey=r.regionkey group by 1"], want: '"EUROPE","5"', wait: 40}
+opensearch:
+  port: 9200
+  scheme: https
+  start: 150
+  volumes: [data:/usr/share/opensearch/data]
+  env: {discovery.type: single-node, node.store.allow_mmap: 'false', OPENSEARCH_INITIAL_ADMIN_PASSWORD: Lab-Passw0rd-73!, OPENSEARCH_JAVA_OPTS: -Xms1g -Xmx1g}
+  steps:
+  - {path: /, auth: &osa 'admin:Lab-Passw0rd-73!', want: '"number" : "3\.10\.1"'}
+  - {say: add a document, path: '/lab/_doc/1?refresh=true', body: {title: Dom Casmurro}, auth: *osa, status: 201, wait: 30}
+  - {say: search, path: '/lab/_search?q=casmurro', auth: *osa, want: Dom Casmurro}
+  - restart: true
+  - {say: still there, path: '/lab/_search?q=casmurro', auth: *osa, want: Dom Casmurro, wait: 120}
+  - {say: no login refused, path: /, status: 401}
+opensearch-dashboards:
+  port: 5601
+  start: 120
+  needs: [opensearch]
+  args: [--server.host=0.0.0.0, --path.data=/tmp, '--opensearch.hosts=https://127.0.0.1:9200', --opensearch.ssl.verificationMode=none, --opensearch.username=kibanaserver, --opensearch.password=kibanaserver]
+  steps:
+  - {path: /api/status, auth: 'admin:Lab-Passw0rd-73!', want: '"state":"green"'}
+  - {say: login page, path: /app/login, want: '<html'}
+  - {say: sign in, path: /auth/login, body: {username: admin, password: Lab-Passw0rd-73!}, headers: {osd-xsrf: 'true'}, want: admin, wait: 20}
+
+# --- PHP apps: nginx in front of them (web: true) ---
+bookstack-fpm:
+  web: true
+  port: 8080
+  needs: [mariadb]
+  volumes: [data:/var/bookstack]
+  env: {APP_KEY: 'base64:MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=', APP_URL: 'http://127.0.0.1', DB_HOST: 127.0.0.1, DB_DATABASE: app, DB_USERNAME: app, DB_PASSWORD: secret}
+  before: [{args: [php, artisan, migrate, --force]}]
+  steps:
+  - {path: /login, want: BookStack, save: {t: 'name="_token" value="([^"]+)"'}}
+  - {say: sign in, path: /login, form: true, body: {_token: '${t}', email: admin@admin.com, password: password}, status: 302}
+  - {say: signed in, path: /, want: 'Logout|My Account', save: {t: 'name="token" content="([^"]+)"'}}
+  - {say: create a book, path: /books, form: true, body: {_token: '${t}', name: Dom Casmurro}, status: 302}
+  - restart: true
+  - {say: still there and signed in, path: /books/dom-casmurro, want: Dom Casmurro}
+  - {say: a style file, path: /dist/styles.css, want: '\{'}
+firefly-iii-fpm:
+  web: true
+  port: 8080
+  needs: [postgres]
+  volumes: [data:/var/firefly-iii]
+  env: {APP_KEY: 'base64:MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=', APP_URL: 'http://127.0.0.1', DB_CONNECTION: pgsql, DB_HOST: 127.0.0.1, DB_PORT: '5432', DB_DATABASE: app, DB_USERNAME: app, DB_PASSWORD: secret}
+  before: [{args: [php, artisan, migrate, --seed, --force]}, {args: [php, artisan, 'firefly-iii:upgrade-database']}, {args: [php, artisan, 'firefly-iii:laravel-passport-keys']}]
+  steps:
+  - {path: /health, want: OK}
+  - {say: register form, path: /register, want: Firefly, save: {t: 'name="_token" value="([^"]+)"'}}
+  - {say: first account, path: /register, form: true, body: {_token: '${t}', email: lab@example.com, password: lab-password-lab-1, password_confirmation: lab-password-lab-1}, status: 302}
+  - {say: signed in, path: /profile, want: lab@example.com, wait: 10}
+  - restart: true
+  - {say: still signed in, path: /profile, want: lab@example.com}
+kanboard-fpm:
+  web: true
+  port: 8080
+  needs: [postgres]
+  volumes: [data:/var/kanboard]
+  env: {DB_DRIVER: postgres, DB_HOSTNAME: 127.0.0.1, DB_NAME: app, DB_USERNAME: app, DB_PASSWORD: secret}
+  steps:
+  - {path: /login, want: 'name="username"'}
+  - {say: create a project, path: /jsonrpc.php, auth: 'admin:admin', body: {jsonrpc: '2.0', id: 1, method: createProject, params: {name: lab}}, want: '"result":1'}
+  - {say: version, path: /jsonrpc.php, auth: 'admin:admin', body: {jsonrpc: '2.0', id: 1, method: getVersion}, want: '1\.2\.60'}
+  - restart: true
+  - {say: still there, path: /jsonrpc.php, auth: 'admin:admin', body: {jsonrpc: '2.0', id: 1, method: getAllProjects}, want: '"lab"'}
+  - {say: code is hidden, path: /app/constants.php, status: 404}
+privatebin-fpm:
+  web: true
+  port: 8080
+  volumes: [data:/var/privatebin]
+  steps:
+  - {path: /, want: PrivateBin}
+  - {say: store a paste, path: /, headers: {X-Requested-With: JSONHttpRequest}, body: {v: 2, adata: [[MTIzNDU2Nzg5MDEyMzQ1Ng==, MTIzNDU2Nzg=, 100000, 256, 128, aes, gcm, zlib], plaintext, 0, 0], ct: Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6, meta: {expire: 1week}}, want: '"status":0', save: {id: '"id":"([0-9a-f]+)"'}}
+  - restart: true
+  - {say: read it, path: '/?${id}', headers: {X-Requested-With: JSONHttpRequest}, want: Zm9vYmFy}
+  - {say: code is hidden, path: /lib/Controller.php, status: 404}
+freshrss-fpm:
+  web: true
+  port: 8080
+  volumes: [data:/var/freshrss]
+  before: [{args: [php, cli/do-install.php, --default-user, lab, --db-type, sqlite, --api-enabled]}, {args: [php, cli/create-user.php, --user, lab, --password, lab-password, --api-password, lab-api]}]
+  steps:
+  - {path: '/i/?c=auth&a=login', want: FreshRSS}
+  - {say: phone API login, path: /api/greader.php/accounts/ClientLogin, form: true, body: {Email: lab, Passwd: lab-api}, want: 'Auth=', save: {t: 'Auth=(\S+)'}}
+  - {say: feed list, path: '/api/greader.php/reader/api/0/subscription/list?output=json', headers: {Authorization: 'GoogleLogin auth=${t}'}, want: subscriptions}
+  - {say: fetch the feeds, exec: [php, app/actualize_script.php], want: 'lab|FreshRSS', wait: 20}
+  - restart: true
+  - {say: still there, path: /api/greader.php/accounts/ClientLogin, form: true, body: {Email: lab, Passwd: lab-api}, want: 'Auth='}
+dokuwiki-fpm:
+  web: true
+  port: 8080
+  volumes: [data:/var/dokuwiki]
+  steps:
+  - {path: /install.php, want: DokuWiki}
+  - {say: installer, path: /install.php, form: true, body: {submit: '1', 'd[title]': Lab, 'd[acl]': 'on', 'd[superuser]': lab, 'd[fullname]': Lab, 'd[email]': lab@example.com, 'd[password]': lab-password, 'd[confirm]': lab-password, 'd[policy]': '0', 'd[license]': cc-by-sa}, want: 'finished successfully|configuration was finished'}
+  - {say: login form, path: '/doku.php?id=start&do=login', want: sectok, save: {t: 'name="sectok" value="([^"]*)"'}}
+  - {say: sign in, path: '/doku.php?id=start', form: true, body: {sectok: '${t}', id: start, do: login, u: lab, p: lab-password}, status: [200, 302]}
+  - {say: edit form, path: '/doku.php?id=start&do=edit', want: wikitext, save: {t: 'name="sectok" value="([^"]*)"'}}
+  - {say: save a page, path: '/doku.php?id=start', form: true, body: {sectok: '${t}', id: start, rev: '0', prefix: '.', suffix: '', changecheck: '', wikitext: Olá do laboratório, 'do[save]': '1'}, status: [200, 302]}
+  - restart: true
+  - {say: still there, path: '/doku.php?id=start', want: Olá do laboratório}
+  - {say: a style file, path: '/lib/exe/css.php?t=dokuwiki', want: '\{'}
+  - {say: settings are hidden, path: /conf/users.auth.php, status: 404}
+adminer-fpm:
+  web: true
+  port: 8080
+  needs: [mariadb]
+  steps:
+  - {path: /, want: Adminer, save: {t: "name='token' value='([^']+)'"}}
+  - {say: sign in to MariaDB, path: /, form: true, body: {token: '${t}', 'auth[driver]': server, 'auth[server]': 127.0.0.1, 'auth[username]': app, 'auth[password]': secret, 'auth[db]': app}, status: [302, 303]}
+  - {say: the database, path: '/?server=127.0.0.1&username=app&db=app', want: Create table}
+
+# --- Git, Python and Node apps ---
+forgejo:
+  port: 3000
+  needs: [postgres]
+  volumes: [data:/var/lib/forgejo]
+  env: {FORGEJO__database__DB_TYPE: postgres, FORGEJO__database__HOST: '127.0.0.1:5432', FORGEJO__database__NAME: app, FORGEJO__database__USER: app, FORGEJO__database__PASSWD: secret, FORGEJO__cron_0X2E_update_checker__ENABLED: 'false'}
+  steps:
+  - {path: /api/healthz, want: '"pass"'}
+  - {say: administrator, exec: [forgejo, admin, user, create, --admin, --username, lab, --password, lab-Passw0rd, --email, lab@example.com, --must-change-password=false, --config, /var/lib/forgejo/custom/conf/app.ini], want: successfully}
+  - {say: create a repository, path: /api/v1/user/repos, auth: &fg 'lab:lab-Passw0rd', body: {name: r, auto_init: false}, status: 201}
+  - {say: git push, exec: [bash, -c, 'cd /tmp && git init -q -b main w && cd w && git config user.name lab && git config user.email lab@example.com && echo ola > f && git add f && git commit -qm x && git push -q http://lab:lab-Passw0rd@127.0.0.1:3000/lab/r.git main && echo pushed'], want: pushed, wait: 0}
+  - restart: true
+  - {say: still there, path: /api/v1/repos/lab/r/contents/f, auth: *fg, want: b2xhCg==}
+  - {say: variables are in app.ini, exec: [bash, -c, 'grep -A1 update_checker /var/lib/forgejo/custom/conf/app.ini; grep -c DB_TYPE /var/lib/forgejo/custom/conf/app.ini'], want: 'cron\.update_checker\]\nENABLED = false\n1'}
+atlantis:
+  port: 4141
+  volumes: [data:/var/lib/atlantis]
+  env: {ATLANTIS_REPO_ALLOWLIST: github.com/example/*, ATLANTIS_GH_USER: lab, ATLANTIS_GH_TOKEN: lab, ATLANTIS_GH_WEBHOOK_SECRET: lab}
+  steps:
+  - {path: /healthz, want: ok}
+  - {say: web page, path: /, want: atlantis}
+  - {say: unsigned webhook refused, path: /events, headers: {X-GitHub-Event: ping, Content-Type: application/json}, body: '{}', status: 400}
+  - {say: OpenTofu plan, exec: [bash, -c, "mkdir -p /tmp/t && cd /tmp/t && echo 'output \"a\" { value = 42 }' > m.tf && tofu init -no-color >/dev/null && tofu apply -auto-approve -no-color"], want: 'a = 42', wait: 0}
+temporal-ui:
+  port: 8080
+  needs: [temporal-dev]
+  env: {TEMPORAL_ADDRESS: '127.0.0.1:7233'}
+  steps:
+  - {path: /healthz}
+  - {say: namespaces from the server, path: /api/v1/namespaces, want: '"default"', wait: 40}
+  - {say: web page, path: /, want: '<html'}
+pgadmin4:
+  port: 8080
+  start: 90
+  volumes: [data:/var/lib/pgadmin]
+  env: {PGADMIN_DEFAULT_EMAIL: lab@example.com, PGADMIN_DEFAULT_PASSWORD: lab-password}
+  steps:
+  - {path: /misc/ping, want: PING}
+  - {say: closed without login, path: /browser/, status: 302}
+  - {say: login page, path: /login, want: pgAdmin, save: {t: 'csrfToken"?:\s*"([^"]+)"'}}
+  - {say: sign in, path: /authenticate/login, form: true, body: {csrf_token: '${t}', email: lab@example.com, password: lab-password, internal_button: Login}, status: 302}
+  - {say: signed in, path: /browser/, want: pgAdmin 4}
+  - {say: PostgreSQL programs, exec: [/usr/bin/pg_dump, --version], want: 'PostgreSQL\) 18'}
+  - restart: true
+  - {say: still there, path: /misc/ping, want: PING}
+netbox:
+  port: 8080
+  start: 90
+  needs: [postgres, valkey]
+  volumes: [data:/var/lib/netbox]
+  env: &nb {DB_HOST: 127.0.0.1, DB_NAME: app, DB_USER: app, DB_PASSWORD: secret, REDIS_HOST: 127.0.0.1, SECRET_KEY: lab-lab-lab-lab-lab-lab-lab-lab-lab-lab-lab-lab-lab-lab, API_TOKEN_PEPPER: lab-lab-lab-lab-lab-lab-lab-lab-lab-lab-lab-lab-lab-pep}
+  before:
+  - {entry: python, args: [/opt/netbox/netbox/manage.py, migrate, --no-input]}
+  - {entry: python, args: [/opt/netbox/netbox/manage.py, createsuperuser, --no-input], env: {DJANGO_SUPERUSER_USERNAME: lab, DJANGO_SUPERUSER_EMAIL: lab@example.com, DJANGO_SUPERUSER_PASSWORD: lab-Passw0rd-1}}
+  steps:
+  - {path: /login/, want: NetBox, save: {t: 'name="csrfmiddlewaretoken" value="([^"]+)"', css: '(/static/[^"?]+\.css)'}}
+  - {say: a style file, path: '${css}', want: '\{'}
+  - {say: sign in, path: /login/, form: true, body: {csrfmiddlewaretoken: '${t}', username: lab, password: lab-Passw0rd-1}, status: 302}
+  - {say: site form, path: /dcim/sites/add/, save: {t: 'name="csrfmiddlewaretoken" value="([^"]+)"'}}
+  - {say: create a site, path: /dcim/sites/add/, form: true, body: {csrfmiddlewaretoken: '${t}', name: Lab, slug: lab, status: active}, status: 302}
+  - restart: true
+  - {say: still there, path: /dcim/sites/, want: '>Lab<'}
+semaphore:
+  port: 3000
+  needs: [postgres]
+  volumes: [data:/var/lib/semaphore]
+  env: {SEMAPHORE_DB_HOST: '127.0.0.1:5432', SEMAPHORE_DB_USER: app, SEMAPHORE_DB_PASS: secret, SEMAPHORE_DB: app, SEMAPHORE_DB_OPTIONS: '{"sslmode":"disable"}', SEMAPHORE_ACCESS_KEY_ENCRYPTION: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=, SEMAPHORE_COOKIE_HASH: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=, SEMAPHORE_COOKIE_ENCRYPTION: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=}
+  before: [{args: [user, add, --no-config, --admin, --login, lab, --name, Lab, --email, lab@example.com, --password, lab-password]}]
+  steps:
+  - {path: /api/ping, want: pong}
+  - {say: sign in, path: /api/auth/login, body: {auth: lab, password: lab-password}, status: 204}
+  - {say: create a project, path: /api/projects, body: {name: lab}, status: 201}
+  - {say: list it, path: /api/projects, want: '"lab"'}
+  - {say: Ansible runs, exec: [ansible, localhost, -m, ping], want: pong, wait: 0}
+  - {say: OpenTofu, exec: [tofu, version], want: OpenTofu}
+node-red:
+  port: 1880
+  volumes: [data:/data]
+  steps:
+  - {path: /, want: Node-RED}
+  - {say: deploy a flow, path: /flows, body: [{id: t1, type: tab, label: lab}, {id: n1, type: http in, z: t1, url: /ola, method: get, wires: [[n2]]}, {id: n2, type: template, z: t1, field: payload, fieldType: msg, template: olá do laboratório, wires: [[n3]]}, {id: n3, type: http response, z: t1, wires: []}], status: 204}
+  - {say: call it, path: /ola, want: olá do laboratório}
+  - restart: true
+  - {say: still there, path: /ola, want: olá do laboratório}
+ghost:
+  port: 2368
+  start: 120
+  needs: [mysql]
+  volumes: [data:/var/lib/ghost]
+  env: {url: 'http://127.0.0.1:2368', database__connection__host: 127.0.0.1, database__connection__user: app, database__connection__password: secret, database__connection__database: app}
+  steps:
+  - {path: /ghost/api/admin/site/, want: '"version":"6\.85"'}
+  - {say: owner, path: /ghost/api/admin/authentication/setup/, headers: {Origin: 'http://127.0.0.1:2368'}, body: {setup: [{name: Lab, email: lab@example.com, password: Casmurro-7291-verde, blogTitle: Lab blog}]}, status: 201, wait: 20}
+  - {say: site, path: /, want: Lab blog, wait: 15}
+  - restart: true
+  - {say: still there, path: /, want: Lab blog, wait: 60}
+mlflow:
+  port: 5000
+  start: 90
+  volumes: [data:/var/lib/mlflow]
+  steps:
+  - {path: /health, want: OK}
+  - {say: create an experiment, path: /api/2.0/mlflow/experiments/create, body: {name: lab}, want: experiment_id, save: {e: 'experiment_id": *"([0-9]+)"'}}
+  - {say: a run, path: /api/2.0/mlflow/runs/create, body: {experiment_id: '${e}', start_time: 1700000000000}, want: run_id}
+  - {say: web page, path: /, want: '<html'}
+  - restart: true
+  - {say: still there, path: '/api/2.0/mlflow/experiments/get-by-name?experiment_name=lab', want: '"lab"'}
+plone:
+  port: 8080
+  start: 120
+  needs: [postgres]
+  env: &pl {PGHOST: 127.0.0.1, PGUSER: app, PGPASSWORD: secret, PGDATABASE: app}
+  before:
+  - {args: [create-site], env: {ADMIN_PASSWORD: lab-Passw0rd-1, SITE_LANGUAGE: pt-br, SITE_TITLE: Portal}}
+  steps:
+  - {path: /ok, want: OK}
+  - {say: sign in, path: /Plone/@login, headers: {Accept: application/json}, body: {login: admin, password: lab-Passw0rd-1}, save: {t: '"token": ?"([^"]+)"'}}
+  - {say: a page, path: /Plone, headers: {Accept: application/json, Authorization: 'Bearer ${t}'}, body: {'@type': Document, title: Saúde pública, id: saude}, status: 201}
+  - {say: a PDF file, path: /Plone, headers: {Accept: application/json, Authorization: 'Bearer ${t}'}, status: 201, body: {'@type': File, title: Relatório, id: relatorio, file: {filename: r.pdf, content-type: application/pdf, encoding: base64, data: JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA1OTUgODQyXSAvQ29udGVudHMgNCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgNSAwIFIgPj4gPj4gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCA3NSA+PgpzdHJlYW0KQlQgL0YxIDE4IFRmIDQwIDcwMCBUZCAoUmVsYXRvcmlvIGRlIHRyYW5zcGFyZW5jaWEgemVicmFmaW5hbmNlIDIwMjYpIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKNSAwIG9iago8PCAvVHlwZSAvRm9udCAvU3VidHlwZSAvVHlwZTEgL0Jhc2VGb250IC9IZWx2ZXRpY2EgPj4KZW5kb2JqCnhyZWYKMCA2CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAwOSAwMDAwMCBuIAowMDAwMDAwMDU4IDAwMDAwIG4gCjAwMDAwMDAxMTUgMDAwMDAgbiAKMDAwMDAwMDI0MSAwMDAwMCBuIAowMDAwMDAwMzY2IDAwMDAwIG4gCnRyYWlsZXIgPDwgL1NpemUgNiAvUm9vdCAxIDAgUiA+PgpzdGFydHhyZWYKNDM2CiUlRU9GCg==}}}
+  - {say: text of the PDF found, path: '/Plone/@search?SearchableText=zebrafinance', headers: {Accept: application/json, Authorization: 'Bearer ${t}'}, want: '"items_total": ?1'}
+  - restart: true
+  - {say: page still there, path: /Plone/saude, headers: {Accept: application/json, Authorization: 'Bearer ${t}'}, want: 'Saúde pública|Sa.u00fade'}
+  - {say: the file, path: /Plone/relatorio/@@download/file, headers: {Authorization: 'Bearer ${t}'}, want: '%PDF'}
+plone-frontend:
+  port: 3000
+  start: 90
+  needs: [plone]
+  env: {RAZZLE_INTERNAL_API_PATH: 'http://127.0.0.1:8080/Plone'}
+  steps:
+  - {path: /ok, want: ok}
+  - {say: front page from the backend, path: /, want: 'Portal do laborat', wait: 60, save: {js: '(/static/js/client[^"]+\.js)'}}
+  - {say: a script file, path: '${js}', want: 'function'}
+  - {say: sign-in page, path: /login, want: 'type="password"'}
+  - {say: a page that does not exist, path: /nada, status: 404, want: '<html'}
+vikunja:
+  port: 3456
+  volumes: [data:/data]
+  env: {VIKUNJA_SERVICE_SECRET: lab-secret-0123456789abcdef0123456789, VIKUNJA_SERVICE_PUBLICURL: 'http://127.0.0.1:3456/'}
+  steps:
+  - {path: /health, want: OK}
+  - {say: sign up, path: /api/v1/register, body: {username: ana, email: ana@example.com, password: lab-Passw0rd-1}, status: [200, 201]}
+  - {say: sign in, path: /api/v1/login, body: {username: ana, password: lab-Passw0rd-1}, save: {t: '"token":"([^"]+)"'}}
+  - {say: a project, method: PUT, path: /api/v1/projects, body: {title: Obras}, headers: {Authorization: 'Bearer ${t}'}, status: 201, save: {p: '"id":(\d+)'}}
+  - {say: a task, method: PUT, path: '/api/v1/projects/${p}/tasks', body: {title: Reparar a ponte}, headers: {Authorization: 'Bearer ${t}'}, status: 201, save: {k: '"id":(\d+)'}}
+  - restart: true
+  - {say: still there and signed in, path: '/api/v1/tasks/${k}', headers: {Authorization: 'Bearer ${t}'}, want: Reparar a ponte}
+  - {say: web page, path: /, want: '<html'}
+listmonk:
+  port: 9000
+  needs: [postgres]
+  volumes: [data:/listmonk/uploads]
+  env: {LISTMONK_db__host: 127.0.0.1, LISTMONK_db__port: '5432', LISTMONK_db__user: app, LISTMONK_db__password: secret, LISTMONK_db__database: app, LISTMONK_db__ssl_mode: disable, LISTMONK_ADMIN_USER: admin, LISTMONK_ADMIN_PASSWORD: lab-Passw0rd-1}
+  before: [{args: [--config, '', --install, --idempotent, --yes]}, {args: [--config, '', --upgrade, --yes]}]
+  steps:
+  - {path: /health, want: 'true'}
+  - {say: sign-in page, path: /admin/login, want: password, save: {n: 'name="nonce" value="([^"]+)"'}}
+  - {say: sign in, path: /admin/login, form: true, body: {nonce: '${n}', next: /admin, username: admin, password: lab-Passw0rd-1}, status: 302}
+  - {say: a list, path: /api/lists, body: {name: Boletim, type: public, optin: single}, save: {l: '"id":(\d+)'}}
+  - {say: a subscriber, path: /api/subscribers, body: {email: ana@example.com, name: Ana, status: enabled, lists: [1]}, want: ana@example.com}
+  - restart: true
+  - {say: still there, path: '/api/lists/${l}', want: Boletim}
+authelia:
+  port: 9091
+  volumes: [data:/config]
+  files:
+    /etc/authelia/configuration.yml: |
+      server: {address: 'tcp://0.0.0.0:9091'}
+      identity_validation: {reset_password: {jwt_secret: lab-jwt-secret-0123456789}}
+      session: {secret: lab-session-secret-0123456789, cookies: [{domain: example.com, authelia_url: 'https://auth.example.com'}]}
+      storage: {encryption_key: lab-storage-key-0123456789, local: {path: /config/db.sqlite3}}
+      authentication_backend: {file: {path: /etc/authelia/users.yml}}
+      access_control: {default_policy: one_factor}
+      notifier: {filesystem: {filename: /config/mail.txt}}
+    /etc/authelia/users.yml: |
+      users: {ana: {displayname: Ana, email: ana@example.com, password: '$argon2id$v=19$m=8192,t=1,p=1$XHvt7CV/q9sMbhzXcv6Xww$zU3zSBLtFWSnbo7wfVj/EFxe0Epq5tzuzAQsVzyQkps', groups: [staff]}}
+  env: {X_AUTHELIA_CONFIG: /etc/authelia/configuration.yml}
+  steps:
+  - {path: /api/health, want: OK}
+  - {say: a wrong password is refused, path: /api/firstfactor, body: {username: ana, password: wrong, keepMeLoggedIn: false}, headers: {X-Forwarded-Proto: https, X-Forwarded-Host: auth.example.com}, status: 401}
+  - {say: sign in, path: /api/firstfactor, body: {username: ana, password: lab-Passw0rd-1, keepMeLoggedIn: false}, headers: {X-Forwarded-Proto: https, X-Forwarded-Host: auth.example.com}, want: OK}
+  - {say: portal, path: /, headers: {X-Forwarded-Proto: https, X-Forwarded-Host: auth.example.com}, want: '<html'}
+lldap:
+  port: 17170
+  volumes: [data:/data]
+  env: {LLDAP_LDAP_BASE_DN: 'dc=example,dc=com', LLDAP_LDAP_USER_PASS: lab-Passw0rd-1, LLDAP_JWT_SECRET: lab-jwt-secret-0123456789, LLDAP_KEY_SEED: lab-key-seed-0123456789}
+  steps:
+  - {path: /health}
+  - {say: sign in, path: /auth/simple/login, body: {username: admin, password: lab-Passw0rd-1}, save: {t: '"token":"([^"]+)"'}}
+  - {say: a user, path: /api/graphql, headers: {Authorization: 'Bearer ${t}'}, body: {query: 'mutation($u: CreateUserInput!){createUser(user:$u){id}}', variables: {u: {id: ana, email: ana@example.com, displayName: Ana Souza}}}, want: '"id":"ana"'}
+  - restart: true
+  - {say: found over LDAP, image: docker.io/bitnamilegacy/openldap:2.6, entry: ldapsearch, run: [-x, -H, 'ldap://127.0.0.1:3890', -D, 'uid=admin,ou=people,dc=example,dc=com', -w, lab-Passw0rd-1, -b, 'dc=example,dc=com', '(uid=ana)', mail], want: 'mail: ana@example.com', wait: 60}
+  - {say: web page, path: /, want: '<html'}
+headscale:
+  port: 8080
+  volumes: [data:/var/lib/headscale]
+  steps:
+  - {path: /health, want: pass}
+  - {say: a user, exec: [headscale, users, create, ana]}
+  - {say: a key for a machine, exec: [headscale, preauthkeys, create, --user, 1]}
+  - restart: true
+  - {say: still there, exec: [headscale, users, list], want: ana, wait: 30}
+  - {say: key for clients, path: '/key?v=113', want: 'mkey:'}
+martin:
+  port: 3000
+  needs: [postgis]
+  args: [--listen-addresses, '0.0.0.0:3000', 'postgres://app:secret@127.0.0.1:5432/app']
+  prepare_postgis: [[psql, -h, 127.0.0.1, -U, app, -d, app, -c, "create table escolas(id serial primary key, nome text, geom geometry(Point,4326)); insert into escolas(nome,geom) values ('Escola Central', ST_SetSRID(ST_MakePoint(-43.9,-19.9),4326))"]]
+  steps:
+  - {path: /health, want: OK}
+  - {say: finds the table, path: /catalog, want: escolas}
+  - {say: a tile, path: /escolas/0/0/0, want: Escola Central}
+snmp-exporter:
+  port: 9116
+  steps:
+  - {path: /metrics, want: snmp_exporter_build_info}
+  - {say: asks a device that is not there, path: '/snmp?target=127.0.0.1&module=if_mib&auth=public_v2', status: 500, want: 'refused|timeout|error collecting', wait: 40}
+elasticsearch-exporter:
+  port: 9114
+  needs: [opensearch]
+  env: {ES_USERNAME: admin, ES_PASSWORD: Lab-Passw0rd-73!}
+  args: ['--es.uri=https://127.0.0.1:9200', --es.ssl-skip-verify]
+  steps: [{path: /metrics, want: 'elasticsearch_cluster_health_number_of_nodes\{[^}]*\} 1', wait: 150}]
+kafka-exporter:
+  port: 9308
+  needs: [kafka]
+  args: [--kafka.server=127.0.0.1:9092]
+  steps: [{path: /metrics, want: 'kafka_brokers 1'}]
+woodpecker-server:
+  port: 8000
+  volumes: [data:/var/lib/woodpecker]
+  env: *woodpecker
+  steps:
+  - {path: /healthz, status: [200, 204]}
+  - {say: version, path: /version, want: 3.21.0}
+  - {say: sign-in goes to the Git server, path: '/authorize?forge_id=1', status: [302, 303], want: 'login/oauth/authorize'}
+  - {say: web page, path: /, want: '<html'}
+woodpecker-agent:
+  port: 3000
+  needs: [woodpecker]
+  volumes: [data:/etc/woodpecker]
+  env: {WOODPECKER_SERVER: 127.0.0.1:9000, WOODPECKER_AGENT_SECRET: lab-agent-secret, WOODPECKER_BACKEND: local}
+  steps:
+  - {path: /healthz}
+  - {say: known by the server, path: /varz, want: 'polling_count|3.21.0'}
+influxdb:
+  port: 8086
+  volumes: [data:/var/lib/influxdb2]
+  steps:
+  - {path: /health, want: '"status":\s*"pass"'}
+  - {say: set up, path: /api/v2/setup, body: {username: admin, password: lab-Passw0rd-1, org: lab, bucket: sensores, token: lab-token}, status: 201}
+  - {say: write, path: '/api/v2/write?org=lab&bucket=sensores', body: 'chuva,cidade=bh mm=12.5', headers: {Authorization: Token lab-token}, status: 204}
+  - restart: true
+  - {say: still there, path: '/api/v2/query?org=lab', body: 'from(bucket:"sensores") |> range(start:-1h)', headers: {Authorization: Token lab-token, Content-Type: application/vnd.flux}, want: '12.5', wait: 30}
+  - {say: web page, path: /, want: '<html'}
+gatus:
+  port: 8080
+  volumes: [data:/data]
+  steps:
+  - {path: /health, want: UP}
+  - {say: checks a service, path: /api/v1/endpoints/statuses, want: '"success":true', wait: 40}
+  - restart: true
+  - {say: history still there, path: /api/v1/endpoints/statuses, want: '"success":true.*"success":true', wait: 45}
+  - {say: status page, path: /, want: '<html'}
+ojs-fpm:
+  web: true
+  port: 8080
+  needs: [mariadb]
+  volumes: [data:/var/ojs]
+  env: {OJS_BASE_URL: 'http://127.0.0.1:8080', OJS_DB_DRIVER: mysqli, OJS_DB_HOST: 127.0.0.1, OJS_DB_NAME: app, OJS_DB_USERNAME: app, OJS_DB_PASSWORD: secret, OJS_APP_KEY: 'base64:MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA='}
+  steps:
+  - {path: /healthz}
+  - {say: install, timeout: 900, exec: [php, tools/install.php], stdin: "en\n\n/var/ojs/files\nana\nlab-Passw0rd-1\nlab-Passw0rd-1\nana@example.com\nmysqli\n127.0.0.1\napp\nsecret\napp\nlab.example.com\nn\ny\n", want: 'uccess'}
+  - restart: true
+  - {say: front page, path: /, status: [200, 302]}
+  - {say: sign-in page, path: /index/login, want: 'name="csrfToken" value="([^"]+)"', save: {t: 'name="csrfToken" value="([^"]+)"'}, wait: 30}
+  - {say: sign in, path: /index/login/signIn, form: true, body: {csrfToken: '${t}', username: ana, password: lab-Passw0rd-1}, status: 302}
+  - {say: administration, path: /index/admin, want: 'Hosted Journals|Administration'}
+  - {say: settings are closed, path: /config.inc.php, status: 404}
+omeka-s-fpm:
+  web: true
+  port: 8080
+  needs: [mariadb]
+  volumes: [data:/var/omeka-s]
+  env: {DB_HOST: 127.0.0.1, DB_NAME: app, DB_USER: app, DB_PASSWORD: secret}
+  steps:
+  - {path: /install, want: 'installation-title'}
+  - {say: install, path: /install, form: true, body: {'user[email]': ana@example.com, 'user[email-confirm]': ana@example.com, 'user[name]': Ana, 'user[password-confirm][password]': lab-Passw0rd-1, 'user[password-confirm][password-confirm]': lab-Passw0rd-1, 'settings[installation_title]': Acervo, 'settings[time_zone]': UTC, 'settings[locale]': '', 'settings[server_url]': ''}, status: 302, wait: 40}
+  - {say: sign-in page, path: /login, save: {t: 'name="loginform_csrf" value="([^"]+)"'}}
+  - {say: sign in, path: /login, form: true, body: {email: ana@example.com, password: lab-Passw0rd-1, loginform_csrf: '${t}'}, status: 302}
+  - restart: true
+  - {say: administration, path: /admin, want: Acervo}
+  - {say: API, path: /api/resource_templates, want: Base Resource}
+  - {say: a style file, path: /application/asset/css/style.css, want: '\{'}
+  - {say: settings are closed, path: /config/database.ini, status: 404}
+dolibarr-fpm:
+  web: true
+  port: 8080
+  needs: [postgres]
+  volumes: [data:/var/dolibarr]
+  env: {DOLI_DB_TYPE: pgsql, DOLI_DB_HOST: 127.0.0.1, DOLI_DB_NAME: app, DOLI_DB_USER: app, DOLI_DB_PASSWORD: secret, DOLI_URL_ROOT: 'http://127.0.0.1:8080', DOLI_INSTANCE_UNIQUE_ID: 0123456789abcdef0123456789abcdef, DOLI_ADMIN_LOGIN: ana, DOLI_ADMIN_PASSWORD: lab-Passw0rd-1}
+  before: [{args: [dolibarr-setup]}, {args: [dolibarr-setup]}]
+  steps:
+  - {path: /index.php, want: 'name="token" value="([^"]+)"', save: {t: 'name="token" value="([^"]+)"'}}
+  - {say: sign in, path: '/index.php?mainmenu=home', form: true, body: {token: '${t}', actionlogin: login, loginfunction: loginfunction, username: ana, password: lab-Passw0rd-1}, status: 302}
+  - {say: home page, path: '/admin/index.php?mainmenu=home', want: 'user/logout.php'}
+  - restart: true
+  - {say: still signed in, path: '/user/card.php?id=1', want: ana}
+  - {say: installer is closed, path: /install/index.php, status: 404}
+espocrm-fpm:
+  web: true
+  port: 8080
+  needs: [mariadb]
+  volumes: [data:/var/espocrm]
+  env: {ESPOCRM_DATABASE_HOST: 127.0.0.1, ESPOCRM_DATABASE_NAME: app, ESPOCRM_DATABASE_USER: app, ESPOCRM_DATABASE_PASSWORD: secret, ESPOCRM_SITE_URL: 'http://127.0.0.1:8080', ESPOCRM_ADMIN_USERNAME: ana, ESPOCRM_ADMIN_PASSWORD: lab-Passw0rd-1}
+  before: [{args: [espocrm-setup]}, {args: [espocrm-setup]}]
+  steps:
+  - {path: /, want: EspoCRM}
+  - {say: a wrong password is refused, path: /api/v1/App/user, auth: 'ana:wrong', status: 401}
+  - {say: sign in, path: /api/v1/App/user, auth: 'ana:lab-Passw0rd-1', want: '"userName":"ana"'}
+  - {say: a contact, path: /api/v1/Contact, body: {firstName: Rui, lastName: Costa}, auth: 'ana:lab-Passw0rd-1', status: [200, 201], save: {i: '"id":"([^"]+)"'}}
+  - restart: true
+  - {say: still there, path: '/api/v1/Contact/${i}', auth: 'ana:lab-Passw0rd-1', want: Costa}
+  - {say: a script file, path: /client/lib/espo.js, want: function}
+mantisbt-fpm:
+  web: true
+  port: 8080
+  needs: [postgres]
+  env: {MANTIS_DB_TYPE: pgsql, MANTIS_DB_HOST: 127.0.0.1, MANTIS_DB_NAME: app, MANTIS_DB_USER: app, MANTIS_DB_PASSWORD: secret, MANTIS_CRYPTO_MASTER_SALT: lab-salt-0123456789abcdef}
+  before: [{args: [php, admin/upgrade_unattended.php]}]
+  steps:
+  - {path: /login_page.php, want: 'name="login_token" value="([^"]+)"', save: {t: 'name="login_token" value="([^"]+)"'}}
+  - {say: password page, path: /login_password_page.php, form: true, body: {login_token: '${t}', username: administrator, return: index.php}, want: 'name="login_token" value="([^"]+)"', save: {t: 'name="login_token" value="([^"]+)"'}}
+  - {say: sign in, path: /login.php, form: true, body: {login_token: '${t}', username: administrator, password: root, return: index.php}, status: 302}
+  - {say: signed in, path: /account_page.php, want: 'administrator'}
+  - restart: true
+  - {say: still signed in, path: /my_view_page.php, want: administrator}
+  - {say: administration scripts are closed, path: /admin/upgrade_unattended.php, status: 404}
+osticket-fpm:
+  web: true
+  port: 8080
+  needs: [mariadb]
+  env: {OSTICKET_DB_HOST: 127.0.0.1, OSTICKET_DB_NAME: app, OSTICKET_DB_USER: app, OSTICKET_DB_PASSWORD: secret, OSTICKET_SECRET_SALT: 0123456789abcdef0123456789abcdef, OSTICKET_URL: 'http://127.0.0.1:8080/', OSTICKET_TITLE: Atendimento, OSTICKET_EMAIL: suporte@example.com, OSTICKET_ADMIN_EMAIL: ana@example.com, OSTICKET_ADMIN_USER: ana, OSTICKET_ADMIN_PASSWORD: lab-Passw0rd-1}
+  before: [{args: [osticket-setup]}, {args: [osticket-setup]}]
+  steps:
+  - {path: /, want: Atendimento}
+  - {say: ticket form, path: /open.php, want: 'Help Topic'}
+  - {say: staff sign-in page, path: /scp/login.php, save: {t: 'name="__CSRFToken__" value="([^"]+)"'}}
+  - {say: sign in, path: /scp/login.php, form: true, body: {__CSRFToken__: '${t}', do: scplogin, userid: ana, passwd: lab-Passw0rd-1, ajax: 1}, want: 'show_loading|redirect|status'}
+  - restart: true
+  - {say: ticket list, path: /scp/index.php, status: [200, 302], want: 'logout|tickets'}
+  - {say: API answers, path: /api/tickets.json, method: POST, status: [401, 403]}
+kimai-fpm:
+  web: true
+  port: 8080
+  needs: [mariadb]
+  volumes: [data:/var/kimai]
+  env: {APP_SECRET: lab-secret-0123456789, DATABASE_URL: 'mysql://app:secret@127.0.0.1:3306/app?charset=utf8mb4&serverVersion=11.8.5-MariaDB'}
+  before: [{args: [php, bin/console, 'kimai:install', --no-interaction]}, {args: [php, bin/console, 'kimai:user:create', ana, ana@example.com, ROLE_SUPER_ADMIN, lab-Passw0rd-1]}]
+  steps:
+  - {path: /en/login, want: 'name="_csrf_token" value="([^"]+)"', save: {t: 'name="_csrf_token" value="([^"]+)"'}}
+  - {say: sign in, path: /en/login_check, form: true, body: {_csrf_token: '${t}', _username: ana, _password: lab-Passw0rd-1}, status: 302}
+  - restart: true
+  - {say: still signed in, path: /en/timesheet/, status: [200, 302], want: 'ana|wizard'}
+  - {say: administration, path: /en/doctor, status: [200, 302]}
+humhub-fpm:
+  web: true
+  port: 8080
+  needs: [mariadb]
+  volumes: [data:/var/humhub]
+  env: {HUMHUB_CONFIG__COMPONENTS__DB__DSN: 'mysql:host=127.0.0.1;dbname=app', HUMHUB_CONFIG__COMPONENTS__DB__USERNAME: app, HUMHUB_CONFIG__COMPONENTS__DB__PASSWORD: secret}
+  before: [{args: [php, protected/yii, installer/install-db]}, {args: [php, protected/yii, installer/write-site-config, Intranet, intranet@example.com]}, {args: [php, protected/yii, installer/create-admin-account, anasouza, ana@example.com, lab-Passw0rd-1]}]
+  steps:
+  - {path: '/index.php?r=user/auth/login', want: 'name="csrf-token" content="([^"]+)"', save: {t: 'name="csrf-token" content="([^"]+)"'}}
+  - {say: sign in, path: '/index.php?r=user/auth/login', form: true, body: {_csrf: '${t}', 'Login[username]': anasouza}, status: 302}
+  - {say: password page, path: '/index.php?r=user/auth/password', want: 'name="csrf-token" content="([^"]+)"', save: {t: 'name="csrf-token" content="([^"]+)"'}}
+  - {say: password, path: '/index.php?r=user/auth/password', form: true, body: {_csrf: '${t}', 'Login[password]': lab-Passw0rd-1}, status: 302}
+  - restart: true
+  - {say: dashboard, path: '/index.php?r=dashboard/dashboard', want: 'Intranet'}
+  - {say: settings are closed, path: /protected/config/common.php, status: 404}
+typo3-fpm:
+  web: true
+  port: 8080
+  needs: [postgres]
+  volumes: [data:/var/typo3]
+  env: {TYPO3_DB_DRIVER: postgres, TYPO3_DB_HOST: 127.0.0.1, TYPO3_DB_PORT: '5432', TYPO3_DB_DBNAME: app, TYPO3_DB_USERNAME: app, TYPO3_DB_PASSWORD: secret, TYPO3_SETUP_ADMIN_USERNAME: ana, TYPO3_SETUP_ADMIN_EMAIL: ana@example.com, TYPO3_SETUP_ADMIN_PASSWORD: lab-Passw0rd-1, TYPO3_PROJECT_NAME: Portal, TYPO3_SETUP_CREATE_SITE: 'http://127.0.0.1/', TYPO3_TRUSTED_HOSTS: '.*'}
+  before: [{args: [php, typo3/sysext/core/bin/typo3, setup, --no-interaction]}]
+  steps:
+  - {path: /typo3/login, status: [200, 302, 303], want: 'TYPO3|typo3'}
+  - {say: public page, path: /, want: '<html'}
+  - restart: true
+  - {say: sign-in page, path: '/typo3/login?loginProvider=1433416747', status: 200, want: 'username'}
+  - {say: settings are closed, path: /typo3conf/system/settings.php, status: 404}
+leantime-fpm:
+  web: true
+  port: 8080
+  needs: [mariadb]
+  volumes: [data:/var/leantime]
+  env: {LEAN_APP_URL: 'http://127.0.0.1:8080', LEAN_DB_HOST: 127.0.0.1, LEAN_DB_PORT: '3306', LEAN_DB_DATABASE: app, LEAN_DB_USER: app, LEAN_DB_PASSWORD: secret, LEAN_SESSION_PASSWORD: lab-session-0123456789abcdef012345}
+  before: [{args: [php, bin/leantime, 'db:migrate', --email, ana@example.com, --password, lab-Passw0rd-1, --company-name, Prefeitura, --first-name, Ana, --last-name, Souza, --no-interaction]}]
+  steps:
+  - {path: /auth/login, want: 'name="username"', save: {t: 'name="_token" value="([^"]+)"|()'}}
+  - {say: sign in, path: /auth/login, form: true, body: {username: ana@example.com, password: lab-Passw0rd-1}, status: [302, 303]}
+  - restart: true
+  - {say: signed in, path: /dashboard/home, status: [200, 302, 303], want: 'Ana|dashboard'}
+geoserver:
+  port: 8080
+  start: 120
+  needs: [postgis]
+  volumes: [data:/var/geoserver]
+  steps:
+  - {path: '/geoserver/ows?service=WMS&request=GetCapabilities', want: WMS_Capabilities}
+  - {say: a wrong password is refused, path: /geoserver/rest/workspaces, auth: 'admin:wrong', status: 401}
+  - {say: workspace, path: /geoserver/rest/workspaces, auth: 'admin:geoserver', body: {workspace: {name: lab}}, status: 201}
+  - {say: PostGIS store, path: /geoserver/rest/workspaces/lab/datastores, auth: 'admin:geoserver', body: {dataStore: {name: pg, connectionParameters: {host: 127.0.0.1, port: '5432', database: app, user: app, passwd: secret, dbtype: postgis, schema: public}}}, status: 201}
+  - {say: layer, path: /geoserver/rest/workspaces/lab/datastores/pg/featuretypes, auth: 'admin:geoserver', body: {featureType: {name: places, nativeName: places, title: places, srs: 'EPSG:4326', nativeCRS: 'EPSG:4326', nativeBoundingBox: {minx: -180, maxx: 180, miny: -90, maxy: 90, crs: 'EPSG:4326'}, latLonBoundingBox: {minx: -180, maxx: 180, miny: -90, maxy: 90, crs: 'EPSG:4326'}, attributes: {attribute: [{name: geom, binding: org.locationtech.jts.geom.Point}, {name: name, binding: java.lang.String}]}}}, status: 201}
+  - {say: map picture, path: '/geoserver/lab/wms?service=WMS&version=1.1.0&request=GetMap&layers=lab:places&styles=&bbox=-180,-90,180,90&width=300&height=150&srs=EPSG:4326&format=image/png', want: 'PNG.*image/png'}
+  - restart: true
+  - {say: still there, path: '/geoserver/lab/wfs?service=WFS&request=GetCapabilities', want: 'lab:places'}
+jenkins:
+  port: 8080
+  start: 120
+  volumes: [data:/var/jenkins_home]
+  env: {JAVA_TOOL_OPTIONS: '-Djenkins.install.runSetupWizard=false'}
+  steps:
+  - {path: /api/json, want: '"mode":"NORMAL"'}
+  - {say: crumb, path: /crumbIssuer/api/json, want: '"crumb":"([^"]+)"', save: {c: '"crumb":"([^"]+)"'}}
+  - {say: new job, path: '/createItem?name=lab', headers: {Content-Type: application/xml, Jenkins-Crumb: '${c}'}, body: '<project><builders/></project>'}
+  - {say: build, path: /job/lab/build, method: POST, headers: {Jenkins-Crumb: '${c}'}, status: 201}
+  - {say: result, path: /job/lab/1/consoleText, want: 'Finished: SUCCESS', wait: 30}
+  - restart: true
+  - {say: still there, path: /job/lab/1/api/json, want: '"result":"SUCCESS"'}
+apicurio-registry:
+  port: 8080
+  needs: [postgres]
+  env: {APICURIO_STORAGE_KIND: sql, APICURIO_STORAGE_SQL_KIND: postgresql, APICURIO_DATASOURCE_URL: 'jdbc:postgresql://127.0.0.1:5432/app', APICURIO_DATASOURCE_USERNAME: app, APICURIO_DATASOURCE_PASSWORD: secret}
+  steps:
+  - {path: /apis/registry/v3/system/info, want: '3\.4\.1'}
+  - {say: new schema, path: /apis/registry/v3/groups/lab/artifacts, body: {artifactId: person, artifactType: JSON, firstVersion: {version: '1', content: {content: '{"type":"object","title":"Person"}', contentType: application/json}}}}
+  - restart: true
+  - {say: still there, path: '/apis/registry/v3/groups/lab/artifacts/person/versions/1/content', want: '"title":"Person"'}
+openrefine:
+  port: 3333
+  volumes: [data:/data]
+  steps:
+  - {path: /command/core/get-version, want: '3\.10\.1'}
+  - {say: page, path: /, want: OpenRefine}
+  - {say: token, path: /command/core/get-csrf-token, want: '"token":"([^"]+)"', save: {t: '"token":"([^"]+)"'}}
+  - {say: a setting, path: '/command/core/set-preference?csrf_token=${t}', form: true, body: {name: lab, value: '"blue"'}, want: ok}
+  - restart: true
+  - {say: still there, path: '/command/core/get-preference?name=lab', want: blue}
+kroki:
+  port: 8000
+  steps:
+  - {path: /health, want: pass}
+  - {say: PlantUML with letters, path: /plantuml/svg, headers: {Content-Type: text/plain}, body: "@startuml\nAna -> Rui: Ola\n@enduml", want: '<svg.*Ola'}
+  - {say: PlantUML picture, path: /plantuml/png, headers: {Content-Type: text/plain}, body: "@startuml\nAna -> Rui: Ola\n@enduml", want: PNG}
+  - {say: GraphViz, path: /graphviz/svg, headers: {Content-Type: text/plain}, body: 'digraph { a -> b }', want: '<svg'}
+  - {say: C4, path: /c4plantuml/svg, headers: {Content-Type: text/plain}, body: "@startuml\n!include C4_Context.puml\nPerson(a, \"Ana\")\n@enduml", want: '<svg.*Ana'}
+  - {say: Structurizr, path: /structurizr/svg, headers: {Content-Type: text/plain}, body: "workspace {\n model {\n  u = person \"Ana\"\n }\n views {\n  systemLandscape l {\n   include *\n  }\n }\n}\n", want: '<svg.*Ana'}
+  - {say: D2, path: /d2/svg, headers: {Content-Type: text/plain}, body: 'ana -> rui: ola', want: '<svg'}
+tika:
+  port: 9998
+  steps:
+  - {path: /version, want: '4\.3\.0'}
+  - {say: text of a web page, path: /tika, method: PUT, headers: {Content-Type: text/html, Accept: text/plain}, body: '<html><head><title>T</title></head><body><p>Diario Oficial</p></body></html>', want: Diario Oficial}
+  - {say: metadata, path: /meta, method: PUT, headers: {Content-Type: text/html, Accept: application/json}, body: '<html><head><title>Portaria 12</title></head><body>x</body></html>', want: Portaria 12}
+nifi:
+  port: 8443
+  scheme: https
+  start: 240
+  volumes: [data:/var/nifi]
+  env: {SINGLE_USER_CREDENTIALS_USERNAME: anasouza, SINGLE_USER_CREDENTIALS_PASSWORD: lab-Passw0rd-1, nifi.web.proxy.host: 'nifi.example.com:443'}
+  steps:
+  - {say: sign in, path: /nifi-api/access/token, headers: {Host: 'nifi.example.com:443'}, form: true, body: {username: anasouza, password: lab-Passw0rd-1}, status: 201, save: {t: '^(\S+)'}}
+  - {say: version, path: /nifi-api/flow/about, headers: {Host: 'nifi.example.com:443', Authorization: 'Bearer ${t}'}, want: '2\.13\.0'}
+  - {say: a parameter context, path: /nifi-api/parameter-contexts, headers: {Host: 'nifi.example.com:443', Authorization: 'Bearer ${t}'}, body: {revision: {version: 0}, component: {name: lab, parameters: [{parameter: {name: key, sensitive: true, value: hidden}}]}}, status: 201}
+  - restart: true
+  - {say: sign in again, path: /nifi-api/access/token, headers: {Host: 'nifi.example.com:443'}, form: true, body: {username: anasouza, password: lab-Passw0rd-1}, status: 201, save: {t: '^(\S+)'}}
+  - {say: still there, path: /nifi-api/flow/parameter-contexts, headers: {Host: 'nifi.example.com:443', Authorization: 'Bearer ${t}'}, want: '"name":"lab"'}
+drawio:
+  port: 8080
+  env: {DRAWIO_BASE_URL: 'https://draw.example.com', DRAWIO_FRAME_ANCESTORS: 'https://cloud.example.com'}
+  steps:
+  - {path: /healthz}
+  - {say: page, path: /, want: 'frame-ancestors .self. https://cloud.example.com'}
+  - {say: settings, path: /js/PreConfig.js, want: "DRAWIO_BASE_URL = 'https://draw.example.com'"}
+  - {say: program, path: /js/app.min.js, want: 'mxGraph|Graph'}
+  - {say: Java parts are gone, path: /WEB-INF/web.xml, status: 404}
+mattermost:
+  port: 8065
+  start: 120
+  needs: [postgres]
+  volumes: [data:/var/lib/mattermost]
+  env: {MM_SQLSETTINGS_DATASOURCE: 'postgres://app:secret@127.0.0.1:5432/app?sslmode=disable', MM_CONFIG: 'postgres://app:secret@127.0.0.1:5432/app?sslmode=disable', MM_SERVICESETTINGS_SITEURL: 'http://127.0.0.1:8065'}
+  steps:
+  - {path: /api/v4/system/ping, want: '"status":"OK"'}
+  - {say: page, path: /, want: Mattermost}
+  - {say: first user, path: /api/v4/users, body: {email: ana@example.com, username: ana, password: lab-Passw0rd-1}, status: 201}
+  - {say: sign in, path: /api/v4/users/login, body: {login_id: ana, password: lab-Passw0rd-1}, want: 'system_admin.*Token: (\S+)', save: {t: 'Token: (\S+)'}}
+  - {say: team, path: /api/v4/teams, headers: {Authorization: 'Bearer ${t}'}, body: {name: lab, display_name: Lab, type: O}, status: 201, save: {team: '"id":"([^"]+)"'}}
+  - {say: channel, path: '/api/v4/teams/${team}/channels/name/town-square', headers: {Authorization: 'Bearer ${t}'}, save: {ch: '"id":"([^"]+)"'}}
+  - {say: message, path: /api/v4/posts, headers: {Authorization: 'Bearer ${t}'}, body: {channel_id: '${ch}', message: hello from the lab}, status: 201}
+  - restart: true
+  - {say: still there, path: '/api/v4/channels/${ch}/posts', headers: {Authorization: 'Bearer ${t}'}, want: hello from the lab}
+wiki-js:
+  port: 3000
+  start: 120
+  needs: [postgres]
+  volumes: [data:/var/lib/wiki]
+  env: {DB_HOST: 127.0.0.1, DB_USER: app, DB_PASS: secret, DB_NAME: app, ADMIN_EMAIL: ana@example.com, ADMIN_PASS: lab-Passw0rd-1, WIKI_OFFLINE: 'true'}
+  steps:
+  - {path: /_ready, status: [200, 204]}
+  - {say: page, path: /, want: '<html'}
+  - {say: site, path: /_api/sites/current, want: '"id":"([^"]+)"', save: {site: '"id":"([^"]+)"'}}
+  - {say: ways to sign in, path: '/_api/sites/${site}/auth/strategies', want: '"id":"([0-9a-f-]{36})"', save: {st: '"id":"([0-9a-f-]{36})"'}}
+  - {say: a wrong password is refused, path: '/_api/sites/${site}/auth/login', method: PUT, body: {strategyId: '${st}', username: ana@example.com, password: wrong-wrong}, status: [400, 401, 403]}
+  - {say: sign in, path: '/_api/sites/${site}/auth/login', method: PUT, body: {strategyId: '${st}', username: ana@example.com, password: lab-Passw0rd-1}, want: '"authenticated":true'}
+  - {say: list of sites, path: /_api/sites, want: '"id"'}
+  - restart: true
+  - {say: still signed in, path: /_api/sites, want: '"id"'}
+hedgedoc:
+  port: 3000
+  needs: [postgres]
+  volumes: [data:/var/lib/hedgedoc]
+  env: {CMD_DB_URL: 'postgres://app:secret@127.0.0.1:5432/app', CMD_SESSION_SECRET: lab-only-lab-only-lab-only, CMD_DOMAIN: 127.0.0.1, CMD_ALLOW_ANONYMOUS: 'true'}
+  steps:
+  - {path: /status, want: onlineNotes}
+  - {say: page, path: /, want: HedgeDoc}
+  - {say: new note, path: /new, headers: {Content-Type: text/markdown}, body: '# Notes from the lab', status: 302, save: {n: 'ocation: https?://[^/]+/(\S+)'}}
+  - restart: true
+  - {say: still there, path: '/${n}/download', want: Notes from the lab}
+healthchecks:
+  port: 8000
+  needs: [postgres]
+  env: {DB_HOST: 127.0.0.1, DB_NAME: app, DB_USER: app, DB_PASSWORD: secret, SECRET_KEY: lab-only-lab-only-lab-only, SITE_ROOT: 'http://127.0.0.1:8000', ALLOWED_HOSTS: '*', PING_ENDPOINT: 'http://127.0.0.1:8000/ping/'}
+  before: [{args: [python, manage.py, migrate, --noinput]}, {args: [python, manage.py, shell, -c, "from hc.accounts.models import Project; from django.contrib.auth.models import User; from hc.accounts.views import _make_user; u = _make_user('ana@example.com'); p = u.project_set.first(); p.api_key = 'k' * 32; p.save()"]}]
+  steps:
+  - {path: /api/v3/status/, want: OK}
+  - {say: page, path: /accounts/login/, want: Mychecks}
+  - {say: new check, path: /api/v3/checks/, headers: {X-Api-Key: kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk}, body: {name: nightly backup, timeout: 3600, grace: 60}, status: 201, save: {u: '"ping_url": *"https?://[^/]+/ping/([^"]+)"'}}
+  - {say: the job calls, path: '/ping/${u}', want: OK}
+  - restart: true
+  - {say: still there and up, path: /api/v3/checks/, headers: {X-Api-Key: kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk}, want: 'nightly backup.*"status": *"up"'}
+  - {say: alert sender, exec: [python, -c, "import subprocess as s, time; p = s.Popen(['python', 'manage.py', 'sendalerts'], stdout=s.PIPE, stderr=s.STDOUT, text=True); time.sleep(4); assert p.poll() is None; p.terminate(); print(p.communicate()[0])"], want: 'sendalerts is now running'}
+vaultwarden:
+  port: 8080
+  needs: [postgres]
+  volumes: [data:/data]
+  env: {DATABASE_URL: 'postgresql://app:secret@127.0.0.1:5432/app', DOMAIN: 'http://127.0.0.1:8080', ADMIN_TOKEN: lab-only-token-lab-only-token}
+  steps:
+  - {path: /alive}
+  - {say: page, path: /, want: Vaultwarden}
+  - {say: a wrong token is refused, path: /admin, form: true, body: {token: wrong}, status: 401}
+  - {say: administration, path: /admin, form: true, body: {token: lab-only-token-lab-only-token}, status: [200, 303]}
+  - {say: invite, path: /admin/invite, body: {email: ana@example.com}, want: ana@example.com}
+  - restart: true
+  - {say: still there, path: /admin/users, want: ana@example.com}
+pygeoapi:
+  port: 8080
+  needs: [postgis]
+  prepare_postgis:
+  - [psql, -h, 127.0.0.1, -U, app, -d, app, -c, "create table places (id serial primary key, name text, geom geometry(Point, 4326)); insert into places (name, geom) values ('Ouro Preto', st_setsrid(st_makepoint(-43.5, -20.4), 4326))"]
+  env: {DB_PASSWORD: secret}
+  files:
+    /etc/pygeoapi/config.yml: |
+      server:
+        bind: {host: 0.0.0.0, port: 8080}
+        url: http://127.0.0.1:8080
+        mimetype: application/json; charset=UTF-8
+        encoding: utf-8
+        languages: [en-US]
+        limits: {default_items: 20, max_items: 50}
+        map: {url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", attribution: OpenStreetMap}
+      logging: {level: ERROR}
+      metadata:
+        identification: {title: Lab maps, description: Lab, keywords: [lab], keywords_type: theme, terms_of_service: https://example.com, url: https://example.com}
+        license: {name: CC-BY 4.0, url: https://example.com}
+        provider: {name: Lab, url: https://example.com}
+        contact: {name: Ana, email: ana@example.com, url: https://example.com, role: pointOfContact}
+      resources:
+        places:
+          type: collection
+          title: Places
+          description: Places
+          keywords: [places]
+          links: []
+          extents: {spatial: {bbox: [-180, -90, 180, 90], crs: http://www.opengis.net/def/crs/OGC/1.3/CRS84}}
+          providers:
+          - {type: feature, name: PostgreSQL, data: {host: 127.0.0.1, dbname: app, user: app, password: "${DB_PASSWORD}", search_path: [public]}, id_field: id, table: places, geom_field: geom}
+  steps:
+  - {path: '/?f=json', want: Lab maps}
+  - {say: collections, path: '/collections?f=json', want: places}
+  - {say: a place from PostGIS, path: '/collections/places/items?f=json', want: 'Ouro Preto'}
+  - {say: page, path: '/collections/places/items?f=html', want: '<html'}
+  - {say: API description, path: '/openapi?f=json', want: '/collections/places/items'}
+postgrest:
+  port: 3000
+  needs: [postgres]
+  prepare_postgres:
+  - [psql, -h, 127.0.0.1, -U, app, -d, app, -c, "create schema api; create role anon nologin; grant anon to app; grant usage on schema api to anon; create table api.escolas(id serial primary key, nome text); insert into api.escolas(nome) values ('Escola Central'); grant select on api.escolas to anon"]
+  env: {PGRST_DB_URI: 'postgres://app:secret@127.0.0.1:5432/app', PGRST_DB_SCHEMAS: api, PGRST_DB_ANON_ROLE: anon}
+  steps:
+  - {path: /, want: escolas}
+  - {say: reads a table, path: '/escolas?nome=eq.Escola%20Central', want: '"id":1'}
+  - {say: a visitor may not write, path: /escolas, body: {nome: Outra}, status: 401, want: permission denied}
+krakend:
+  port: 8090
+  needs: [nginx]
+  files:
+    /etc/krakend/krakend.json: '{"version": 4, "name": "lab", "port": 8090, "endpoints": [{"endpoint": "/v1/web", "output_encoding": "no-op", "backend": [{"host": ["http://127.0.0.1:8080"], "url_pattern": "/stub_status", "encoding": "no-op"}]}]}'
+  steps:
+  - {path: /__health, want: ok}
+  - {say: passes a request on, path: /v1/web, want: Active connections}
+  - {say: unknown address, path: /v1/none, status: 404}
+answer:
+  port: 8080
+  volumes: ['data:/data']
+  env: {AUTO_INSTALL: 'true', EXTERNAL_CONTENT_DISPLAY: always_display, DB_TYPE: sqlite3, DB_FILE: /data/answer.db, LANGUAGE: pt-BR, SITE_NAME: Duvidas, SITE_URL: 'http://127.0.0.1:8080', CONTACT_EMAIL: ana@example.com, ADMIN_NAME: anaadmin, ADMIN_EMAIL: ana@example.com, ADMIN_PASSWORD: lab-Passw0rd-1}
+  before: [{args: [init, -C, /data]}]
+  steps:
+  - {path: /healthz}
+  - {say: page, path: /, want: Duvidas}
+  - {say: a wrong password is refused, path: /answer/api/v1/user/login/email, body: {e_mail: ana@example.com, pass: wrong-Passw0rd}, status: [400, 401, 403]}
+  - {say: sign in, path: /answer/api/v1/user/login/email, body: {e_mail: ana@example.com, pass: lab-Passw0rd-1}, want: '"access_token":"([^"]+)"', save: {t: '"access_token":"([^"]+)"'}}
+  - {say: a tag, path: /answer/api/v1/tag, body: {slug_name: escola, display_name: escola, original_text: Escolas da rede}, headers: {Authorization: '${t}'}}
+  - {say: a question, path: /answer/api/v1/question, body: {title: Como faco a matricula na escola, content: Quero matricular o meu filho na rede publica., tags: [{slug_name: escola, display_name: escola, original_text: Escolas da rede}]}, headers: {Authorization: '${t}'}, want: '"id":"(\d+)"', save: {q: '"id":"(\d+)"'}}
+  - {restart: true}
+  - {say: still there, path: '/answer/api/v1/question/info?id=${q}', want: matricula}
+opencloud:
+  port: 9200
+  start: 90
+  volumes: ['conf:/etc/opencloud', 'data:/var/lib/opencloud']
+  env: {OC_URL: 'https://127.0.0.1:9200', PROXY_TLS: 'false', OC_INSECURE: 'true', IDM_ADMIN_PASSWORD: lab-Passw0rd-1, PROXY_ENABLE_BASIC_AUTH: 'true', OC_LOG_LEVEL: error}
+  before: [{args: [init, --insecure, 'true']}]
+  steps:
+  - {path: /, want: '<html'}
+  - {say: a wrong password is refused, path: /remote.php/dav/files/admin/, method: PROPFIND, auth: 'admin:wrong', status: 401}
+  - {say: stores a file, path: /remote.php/dav/files/admin/ata.txt, method: PUT, body: Ata da reuniao, auth: 'admin:lab-Passw0rd-1', status: [200, 201, 204], wait: 60}
+  - {restart: true}
+  - {say: still there, path: /remote.php/dav/files/admin/ata.txt, auth: 'admin:lab-Passw0rd-1', want: Ata da reuniao, wait: 90}
+rustdesk-server:
+  volumes: ['data:/data']
+  steps:
+  - {say: relay program is there, exec: [/usr/local/bin/hbbr, -h], want: 'RustDesk Relay Server|USAGE'}
+  - {say: ports answer, exec: [/usr/local/bin/rustdesk-utils, doctor, 127.0.0.1], want: '21116', may_fail: true, wait: 30}
+  - {restart: true}
+  - {say: still answers, exec: [/usr/local/bin/rustdesk-utils, doctor, 127.0.0.1], want: '21116', may_fail: true, wait: 30}
+pgweb:
+  port: 8081
+  needs: [postgres]
+  env: {PGWEB_DATABASE_URL: 'postgres://app:secret@127.0.0.1:5432/app?sslmode=disable', PGWEB_AUTH_USER: ana, PGWEB_AUTH_PASS: lab-Passw0rd-1}
+  steps:
+  - {say: page, path: /, auth: 'ana:lab-Passw0rd-1', want: pgweb}
+  - {say: refused without password, path: /api/tables/x/rows, status: 401}
+  - {say: a query, path: /api/query, form: true, body: {query: "select 'Escola ' || 'Central' as nome"}, auth: 'ana:lab-Passw0rd-1', want: Escola Central}
+syncthing:
+  port: 8384
+  volumes: ['data:/var/syncthing']
+  env: {STGUIAPIKEY: lab-api-key}
+  steps:
+  - {path: /rest/noauth/health, want: OK}
+  - {say: refused without the key, path: /rest/system/status, status: 403}
+  - {say: own number, path: /rest/system/status, headers: {X-API-Key: lab-api-key}, want: '"myID"', save: {id: '"myID": *"([^"]+)"'}}
+  - {say: a folder, path: /rest/config/folders, headers: {X-API-Key: lab-api-key}, body: {id: obras, label: Obras, path: /var/syncthing/obras}}
+  - {restart: true}
+  - {say: folder still there, path: /rest/config/folders/obras, headers: {X-API-Key: lab-api-key}, want: Obras}
+  - {say: same number, path: /rest/system/status, headers: {X-API-Key: lab-api-key}, want: '${id}'}
+mediamtx:
+  port: 8888
+  volumes: ['data:/recordings']
+  env: {MTX_API: 'yes', MTX_PATHDEFAULTS_RECORD: 'yes', MTX_PATHDEFAULTS_RECORDPATH: '/recordings/%path/%Y-%m-%d_%H-%M-%S-%f', MTX_PATHS_LAB_SOURCE: publisher}
+  steps:
+  - {path: /none/index.m3u8, status: [302, 400, 404]}
+  - {say: receives a video, run: [-re, -f, lavfi, -i, 'testsrc=size=320x240:rate=15', -t, '6', -c:v, libx264, -preset, ultrafast, -pix_fmt, yuv420p, -f, rtsp, 'rtsp://127.0.0.1:8554/lab'], image: 'docker.io/bluenviron/mediamtx:latest-ffmpeg', entry: ffmpeg, want: 'frame= *[1-9]'}
+  - {say: recorded it, run: [-s, 'http://127.0.0.1:9997/v3/recordings/list'], image: 'registry.access.redhat.com/ubi10/ubi-minimal:latest', entry: curl, want: '"name":"lab"'}
+opa:
+  port: 8181
+  steps:
+  - {path: /health}
+  - {say: a rule, path: /v1/policies/escola, method: PUT, headers: {Content-Type: text/plain}, body: "package escola\nimport rego.v1\ndefault allow := false\nallow if input.papel == \"diretora\"\n"}
+  - {say: allowed, path: /v1/data/escola/allow, body: {input: {papel: diretora}}, want: '"result":true'}
+  - {say: refused, path: /v1/data/escola/allow, body: {input: {papel: aluno}}, want: '"result":false'}
+cerbos:
+  port: 3592
+  files:
+    /policies/doc.yaml: 'apiVersion: api.cerbos.dev/v1
+
+      resourcePolicy: {version: default, resource: doc, rules: [{actions: [ler], effect: EFFECT_ALLOW, roles: [servidor]}]}
+
+      '
+  steps:
+  - {path: /_cerbos/health, want: SERVING}
+  - {say: allowed and refused, path: /api/check/resources, body: {requestId: r1, principal: {id: ana, roles: [servidor]}, resources: [{actions: [ler, apagar], resource: {kind: doc, id: '1'}}]}, want: '"ler":"EFFECT_ALLOW"[^}]*"apagar":"EFFECT_DENY"|"apagar":"EFFECT_DENY"[^}]*"ler":"EFFECT_ALLOW"'}
+spicedb:
+  port: 8443
+  needs: [postgres]
+  env: {SPICEDB_GRPC_PRESHARED_KEY: lab-key, SPICEDB_DATASTORE_ENGINE: postgres, SPICEDB_DATASTORE_CONN_URI: 'postgres://app:secret@127.0.0.1:5432/app?sslmode=disable'}
+  before: [{args: [datastore, migrate, head]}]
+  steps:
+  - {path: /healthz, want: SERVING}
+  - {say: refused without the key, path: /v1/schema/read, body: {}, status: [401, 403]}
+  - {say: a schema, path: /v1/schema/write, headers: {Authorization: Bearer lab-key}, body: {schema: "definition user {}\ndefinition doc {\n relation leitor: user\n permission ler = leitor\n}"}}
+  - {say: a relation, path: /v1/relationships/write, headers: {Authorization: Bearer lab-key}, body: {updates: [{operation: OPERATION_TOUCH, relationship: {resource: {objectType: doc, objectId: '1'}, relation: leitor, subject: {object: {objectType: user, objectId: ana}}}}]}}
+  - {restart: true}
+  - {say: allowed, path: /v1/permissions/check, headers: {Authorization: Bearer lab-key}, body: {consistency: {fullyConsistent: true}, resource: {objectType: doc, objectId: '1'}, permission: ler, subject: {object: {objectType: user, objectId: ana}}}, want: PERMISSIONSHIP_HAS_PERMISSION}
+  - {say: refused, path: /v1/permissions/check, headers: {Authorization: Bearer lab-key}, body: {consistency: {fullyConsistent: true}, resource: {objectType: doc, objectId: '1'}, permission: ler, subject: {object: {objectType: user, objectId: rui}}}, want: PERMISSIONSHIP_NO_PERMISSION}
+hydra:
+  port: 4445
+  needs: [postgres]
+  args: [serve, all, --dev]
+  env: {DSN: 'postgres://app:secret@127.0.0.1:5432/app?sslmode=disable', SECRETS_SYSTEM: lab-secret-0123456789, URLS_SELF_ISSUER: 'http://127.0.0.1:4444'}
+  before: [{args: [migrate, sql, up, -e, --yes]}]
+  steps:
+  - {path: /health/ready, want: ok}
+  - {say: an app, path: /admin/clients, body: {client_id: portal, client_secret: lab-secret-1, grant_types: [client_credentials], token_endpoint_auth_method: client_secret_basic}, status: 201}
+  - {restart: true}
+  - {say: still there, path: /admin/clients/portal, want: client_credentials}
+  - {say: gets a token, run: [-s, -u, 'portal:lab-secret-1', -d, grant_type=client_credentials, 'http://127.0.0.1:4444/oauth2/token'], image: 'registry.access.redhat.com/ubi10/ubi-minimal:latest', entry: curl, want: '"access_token"'}
+  - {say: a wrong secret is refused, run: [-s, -u, 'portal:wrong', -d, grant_type=client_credentials, 'http://127.0.0.1:4444/oauth2/token'], image: 'registry.access.redhat.com/ubi10/ubi-minimal:latest', entry: curl, want: invalid_client}
+kratos:
+  port: 4434
+  needs: [postgres]
+  files: &kratos
+    /etc/kratos/kratos.yml: '{serve: {public: {base_url: "http://127.0.0.1:4433/"}, admin: {base_url: "http://127.0.0.1:4434/"}}, selfservice: {default_browser_return_url: "http://127.0.0.1:4455/", methods: {password: {enabled: true}}}, identity: {default_schema_id: person, schemas: [{id: person, url: "file:///etc/kratos/person.json"}]}, courier: {smtp: {connection_uri: "smtp://127.0.0.1:25/?disable_starttls=true"}}}'
+    /etc/kratos/person.json: '{"$id": "https://example.com/person.json", "$schema": "http://json-schema.org/draft-07/schema#", "title": "Person", "type": "object", "properties": {"traits": {"type": "object", "properties": {"email": {"type": "string", "format": "email", "ory.sh/kratos": {"credentials": {"password": {"identifier": true}}}}}, "required": ["email"]}}}'
+  env: {DSN: 'postgres://app:secret@127.0.0.1:5432/app?sslmode=disable', SECRETS_COOKIE: lab-secret-0123456789, SECRETS_CIPHER: lab-secret-0123456789abcdef01234}
+  before: [{args: [migrate, sql, up, -e, --yes, --config, /etc/kratos/kratos.yml], files: *kratos}]
+  steps:
+  - {path: /admin/health/ready, want: ok}
+  - {say: an account, path: /admin/identities, body: {schema_id: person, traits: {email: ana@example.com}, credentials: {password: {config: {password: lab-Passw0rd-1-x}}}}, status: 201, save: {id: '"id":"([^"]+)"'}}
+  - {restart: true}
+  - {say: still there, path: '/admin/identities/${id}', want: ana@example.com}
+pocket-id:
+  port: 1411
+  volumes: ['data:/app/data']
+  env: {APP_URL: 'http://localhost:1411', ENCRYPTION_KEY: lab-key-0123456789abcdef}
+  steps:
+  - {path: /healthz, status: [200, 204]}
+  - {say: OpenID Connect, path: /.well-known/openid-configuration, want: authorization_endpoint}
+  - {say: first administrator, path: /api/signup/setup, body: {username: ana, email: ana@example.com, firstName: Ana, lastName: Souza}, status: [200, 201], want: ana@example.com}
+  - {restart: true}
+  - {say: setup is closed, path: /api/signup/setup, body: {username: eva, email: eva@example.com, firstName: Eva, lastName: Lima}, status: [400, 401, 403, 409]}
+  - {say: page, path: /login, want: '<html'}
+telegraf:
+  port: 9273
+  needs: [postgres]
+  files:
+    /etc/telegraf/telegraf.d/db.conf: "[[inputs.postgresql]]\n  address = \"host=127.0.0.1 user=app password=${DB_PASSWORD} dbname=app sslmode=disable\"\n"
+  env: {DB_PASSWORD: secret}
+  steps:
+  - {path: /metrics, want: internal_, wait: 40}
+  - {say: numbers of PostgreSQL, path: /metrics, want: postgresql_, wait: 30}
+vector:
+  port: 8080
+  volumes: ['data:/var/lib/vector']
+  files:
+    /etc/vector/vector.yaml: "data_dir: /var/lib/vector\nsources:\n  in: {type: http_server, address: '0.0.0.0:8080', decoding: {codec: json}}\ntransforms:\n  n: {type: log_to_metric, inputs: [in], metrics: [{type: counter, field: escola, name: avisos}]}\nsinks:\n  out: {type: prometheus_exporter, inputs: [n], address: '0.0.0.0:9598'}\n"
+  steps:
+  - {path: /, body: {escola: Central}, status: 200}
+  - {say: counted it, run: [-s, 'http://127.0.0.1:9598/metrics'], image: 'registry.access.redhat.com/ubi10/ubi-minimal:latest', entry: curl, want: 'avisos', wait: 20}
+pyroscope:
+  port: 4040
+  start: 90
+  volumes: ['data:/var/lib/pyroscope']
+  steps:
+  - {path: /ready, want: ready}
+  - {say: page, path: /, status: [200, 302], want: '<html|ui'}
+  - {say: its own profile, path: '/pyroscope/render?query=process_cpu:cpu:nanoseconds:cpu:nanoseconds%7Bservice_name%3D%22pyroscope%22%7D&from=now-1h&until=now', want: '"numTicks":[1-9]', wait: 90}
+quickwit:
+  port: 7280
+  volumes: ['data:/quickwit/qwdata']
+  steps:
+  - {path: /health/readyz, want: 'true'}
+  - {say: an index, path: /api/v1/indexes, body: {version: '0.9', index_id: avisos, doc_mapping: {field_mappings: [{name: texto, type: text}]}, indexing_settings: {commit_timeout_secs: 5}}, want: avisos}
+  - {say: a line, path: '/api/v1/avisos/ingest?commit=force', body: '{"texto": "aula suspensa na segunda"}', want: '1', wait: 40}
+  - {say: finds it, path: '/api/v1/avisos/search?query=texto:suspensa', want: aula suspensa, wait: 30}
+  - {restart: true}
+  - {say: still finds it, path: '/api/v1/avisos/search?query=texto:suspensa', want: aula suspensa}
+rqlite:
+  port: 4001
+  volumes: ['data:/rqlite/file']
+  steps:
+  - {path: /readyz, want: ok}
+  - {say: a table, path: /db/execute, body: ['create table escolas (id integer primary key, nome text)']}
+  - {say: a row, path: /db/execute, body: [["insert into escolas(nome) values(?)", Escola Central]], want: '"last_insert_id":1'}
+  - {restart: true}
+  - {say: still there, path: '/db/query?q=select%20nome%20from%20escolas', want: Escola Central}
+dgraph:
+  port: 8080
+  start: 90
+  needs: [dgraph-zero]
+  volumes: ['data:/dgraph']
+  args: [alpha, '--my=127.0.0.1:7080', '--zero=127.0.0.1:5080', '--security=whitelist=0.0.0.0/0', '--telemetry=reports=false;sentry=false;']
+  steps:
+  - {path: /health, want: healthy}
+  - {say: a schema, path: /alter, body: 'nome: string @index(exact) .', want: Success, wait: 60}
+  - {say: a school, path: '/mutate?commitNow=true', headers: {Content-Type: application/rdf}, body: '{ set { _:e <nome> "Escola Central" . } }', want: Success}
+  - {restart: true}
+  - {say: finds it, path: /query, headers: {Content-Type: application/dql}, body: '{ q(func: eq(nome, "Escola Central")) { uid nome } }', want: Escola Central, wait: 90}
+apache-exporter:
+  port: 9117
+  needs: [httpd]
+  args: ['--scrape_uri=http://127.0.0.1:8080/server-status?auto']
+  steps: [{path: /metrics, want: 'apache_up 1'}]
+memcached-exporter:
+  port: 9150
+  needs: [memcached]
+  args: ['--memcached.address=127.0.0.1:11211']
+  steps: [{path: /metrics, want: 'memcached_up 1'}]
+blackbox-exporter:
+  port: 9115
+  needs: [nginx]
+  steps:
+  - {path: '/probe?target=http://127.0.0.1:8080/stub_status&module=http_2xx', want: 'probe_success 1'}
+  - {say: notices a missing page, path: '/probe?target=http://127.0.0.1:8080/none&module=http_2xx', want: 'probe_success 0'}
+mongodb-exporter:
+  port: 9216
+  needs: [mongo]
+  env: {MONGODB_URI: 'mongodb://127.0.0.1:27017/admin'}
+  steps: [{path: /metrics, want: 'mongodb_up\S* 1'}]
+beszel:
+  port: 8090
+  volumes: ['data:/beszel_data']
+  env: {USER_EMAIL: ana@example.com, USER_PASSWORD: lab-Passw0rd-1}
+  steps:
+  - {path: /api/health, want: healthy}
+  - {say: a wrong password is refused, path: /api/collections/users/auth-with-password, body: {identity: ana@example.com, password: wrong}, status: 400}
+  - {say: sign in, path: /api/collections/users/auth-with-password, body: {identity: ana@example.com, password: lab-Passw0rd-1}, want: '"token":"([^"]+)"', save: {t: '"token":"([^"]+)"', u: '"id":"([^"]+)"'}}
+  - {say: a server, path: /api/collections/systems/records, headers: {Authorization: '${t}'}, body: {name: Servidor da escola, host: 192.0.2.10, port: '45876', users: ['${u}'], status: pending}}
+  - {restart: true}
+  - {say: still there, path: /api/collections/systems/records, headers: {Authorization: '${t}'}, want: Servidor da escola}
+speedtest:
+  port: 8989
+  steps:
+  - {path: /, want: '<html'}
+  - {say: download, path: '/garbage?ckSize=1', want: '.{100000}'}
+  - {say: upload, path: /empty, body: 'aaaaaaaaaaaaaaaa'}
+  - {say: address of the visitor, path: /getIP, want: processedString}
+anubis:
+  port: 8923
+  needs: [nginx]
+  env: {TARGET: 'http://127.0.0.1:8080'}
+  steps:
+  - {say: a browser gets the sum, path: /stub_status, headers: {X-Forwarded-For: 198.51.100.7, User-Agent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36', Accept: text/html, Accept-Language: pt-BR}, want: 'anubis'}
+  - {say: a tool that says its name passes, path: /stub_status, headers: {X-Forwarded-For: 198.51.100.7, User-Agent: lab-check/1.0}, want: Active connections}
+  - {say: an AI robot is refused, path: /stub_status, headers: {X-Forwarded-For: 198.51.100.7, User-Agent: 'Mozilla/5.0 (compatible; GPTBot/1.2; +https://openai.com/gptbot)'}, status: [200, 403], want: 'denied|Denied|Access'}
+kiwix:
+  port: 8080
+  volumes: ['data:/data']
+  before:
+  - {image: 'registry.access.redhat.com/ubi10/ubi-minimal:latest', entry: curl, args: [-fsSL, -o, /data/small.zim, 'https://github.com/openzim/zim-testing-suite/raw/main/data/withns/small.zim'], volumes: ['data:/data']}
+  - {entry: /usr/local/bin/kiwix-manage, args: [/data/library.xml, add, /data/small.zim]}
+  steps:
+  - {path: /, want: '<html'}
+  - {say: list of books, path: /catalog/v2/entries, want: '<entry>'}
+  - {restart: true}
+  - {say: still there, path: /catalog/v2/entries, want: small}
+operaton:
+  port: 8080
+  start: 150
+  needs: [postgres]
+  env: {DB_DRIVER: org.postgresql.Driver, DB_URL: 'jdbc:postgresql://127.0.0.1:5432/app', DB_USERNAME: app, DB_PASSWORD: secret}
+  steps:
+  - {path: /engine-rest/engine, want: default}
+  - {say: page, path: /operaton/app/welcome/default/, status: [200, 302], want: '<html|setup'}
+  - {say: a process, path: /engine-rest/deployment/create, method: POST, headers: {Content-Type: 'multipart/form-data; boundary=XX'}, body: "--XX\r\nContent-Disposition: form-data; name=\"deployment-name\"\r\n\r\nferias\r\n--XX\r\nContent-Disposition: form-data; name=\"ferias.bpmn\"; filename=\"ferias.bpmn\"\r\nContent-Type: text/xml\r\n\r\n<?xml version=\"1.0\" encoding=\"UTF-8\"?><definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\" xmlns:c=\"http://camunda.org/schema/1.0/bpmn\" targetNamespace=\"lab\"><process id=\"ferias\" name=\"Ferias\" isExecutable=\"true\" c:historyTimeToLive=\"30\"><startEvent id=\"s\"/><sequenceFlow id=\"a\" sourceRef=\"s\" targetRef=\"t\"/><userTask id=\"t\" name=\"Aprovar ferias\"/><sequenceFlow id=\"b\" sourceRef=\"t\" targetRef=\"e\"/><endEvent id=\"e\"/></process></definitions>\r\n--XX--\r\n", want: ferias}
+  - {say: starts it, path: /engine-rest/process-definition/key/ferias/start, body: {}, want: '"definitionId"'}
+  - {restart: true}
+  - {say: task waits after the restart, path: /engine-rest/task, want: Aprovar ferias}
+traccar:
+  port: 8082
+  start: 90
+  volumes: ['data:/var/lib/traccar']
+  steps:
+  - {path: /api/health, want: OK}
+  - {path: /, want: '<html'}
+  - {say: first account, path: /api/users, body: {name: Ana, email: ana@example.com, password: lab-Passw0rd-1}, want: ana@example.com}
+  - {say: a bus, path: /api/devices, auth: 'ana@example.com:lab-Passw0rd-1', body: {name: Onibus 12, uniqueId: '123456'}, want: Onibus 12, save: {d: '"id":(\d+)'}}
+  - {say: the tracker reports, run: [-s, -o, /dev/null, -w, '%{http_code}', 'http://127.0.0.1:5055/?id=123456&lat=-19.9&lon=-43.9&speed=20'], image: 'registry.access.redhat.com/ubi10/ubi-minimal:latest', entry: curl, want: '200', wait: 20}
+  - {say: position on the map, path: /api/positions, auth: 'ana@example.com:lab-Passw0rd-1', want: '-43.9', wait: 20}
+  - {restart: true}
+  - {say: position still there, path: /api/positions, auth: 'ana@example.com:lab-Passw0rd-1', want: '-43.9'}
+openfire:
+  port: 9090
+  start: 120
+  volumes: ['data:/var/lib/openfire']
+  steps:
+  - {path: /setup/index.jsp, status: [200, 302], want: 'Openfire|setup'}
+  - {say: files are on the volume, exec: [ls, /var/lib/openfire/conf, /var/lib/openfire/plugins], want: 'openfire.xml[\s\S]*admin'}
+  - {restart: true}
+  - {say: still answers, path: /setup/index.jsp, status: [200, 302], want: 'Openfire|setup'}
+reposilite:
+  port: 8080
+  start: 60
+  volumes: ['data:/data']
+  args: [--port=8080, --token, 'admin:lab-secret-1']
+  steps:
+  - {path: /, want: '<html'}
+  - {say: refused without the token, path: /releases/br/lab/a/1/a-1.jar, method: PUT, body: olamundo, status: 401}
+  - {say: stores a package, path: /releases/br/lab/a/1/a-1.jar, method: PUT, body: olamundo, auth: 'admin:lab-secret-1'}
+  - {restart: true}
+  - {say: still there, path: /releases/br/lab/a/1/a-1.jar, want: olamundo}
+fuseki:
+  port: 3030
+  start: 60
+  volumes: ['data:/fuseki']
+  files: {/fuseki-conf/shiro.ini: "[main]\n[users]\nadmin=lab-secret-1, admin\n[roles]\nadmin=*\n[urls]\n/$/ping = anon\n/$/** = authcBasic,roles[admin]\n/** = anon\n"}
+  env: {FUSEKI_SHIRO: 'file:///fuseki-conf/shiro.ini'}
+  steps:
+  - {path: '/$/ping', want: '20\d\d-'}
+  - {path: /, want: '<html'}
+  - {say: refused without password, path: '/$/datasets', form: true, body: {dbName: obras, dbType: tdb2}, status: [401, 403]}
+  - {say: a dataset, path: '/$/datasets', form: true, body: {dbName: obras, dbType: tdb2}, auth: 'admin:lab-secret-1'}
+  - {say: a fact, path: /obras/update, form: true, body: {update: 'INSERT DATA { <http://example.com/ponte> <http://example.com/nome> "Ponte Nova" }'}, status: [200, 204]}
+  - {restart: true}
+  - {say: still there, path: /obras/sparql, form: true, body: {query: 'SELECT ?n { ?s <http://example.com/nome> ?n }'}, want: Ponte Nova}
+opentripplanner:
+  port: 8080
+  start: 120
+  volumes: ['data:/var/opentripplanner']
+  before:
+  - image: registry.access.redhat.com/hi/python:3.13
+    entry: python3
+    volumes: ['data:/var/opentripplanner']
+    args:
+    - -c
+    - |
+      import zipfile
+      f = {'agency.txt': 'agency_id,agency_name,agency_url,agency_timezone\nA,Lab,https://example.com,America/Sao_Paulo\n',
+           'stops.txt': 'stop_id,stop_name,stop_lat,stop_lon\nS1,Praca,-19.90,-43.90\nS2,Escola,-19.95,-43.95\n',
+           'routes.txt': 'route_id,agency_id,route_short_name,route_long_name,route_type\nR1,A,12,Centro,3\n',
+           'trips.txt': 'route_id,service_id,trip_id\nR1,D,T1\n',
+           'stop_times.txt': 'trip_id,arrival_time,departure_time,stop_id,stop_sequence\nT1,08:00:00,08:00:00,S1,1\nT1,08:20:00,08:20:00,S2,2\n',
+           'calendar.txt': 'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nD,1,1,1,1,1,1,1,20260101,20301231\n'}
+      z = zipfile.ZipFile('/var/opentripplanner/lab-gtfs.zip', 'w')
+      [z.writestr(n, t) for n, t in f.items()]
+      z.close()
+  - {args: [--build, --save, /var/opentripplanner]}
+  steps:
+  - {path: /otp/, want: version}
+  - {say: knows the bus stops, path: /otp/gtfs/v1, body: {query: '{ stops { name } }'}, want: Escola}
+graphhopper:
+  port: 8989
+  start: 90
+  volumes: ['data:/data']
+  before:
+  - {image: 'registry.access.redhat.com/ubi10/ubi-minimal:latest', entry: curl, args: [-fsSL, -o, /data/map.osm.pbf, 'https://download.geofabrik.de/europe/monaco-latest.osm.pbf'], volumes: ['data:/data']}
+  steps:
+  - {path: /health, want: OK}
+  - {say: a way through Monaco, path: '/route?point=43.7311,7.4197&point=43.7396,7.4274&profile=car', want: '"distance":\d+'}
+  - {say: on foot, path: '/route?point=43.7311,7.4197&point=43.7396,7.4274&profile=foot', want: '"distance":\d+'}
+languagetool:
+  port: 8010
+  start: 90
+  steps:
+  - {path: /v2/healthcheck, want: OK}
+  - {say: finds the mistake, path: /v2/check, form: true, body: {language: pt-BR, text: 'Os menino foi para a escola onte.'}, want: '"replacements"'}
+kestra:
+  port: 8080
+  start: 150
+  needs: [postgres]
+  volumes: ['data:/var/kestra']
+  env: {DB_URL: 'jdbc:postgresql://127.0.0.1:5432/app', DB_USERNAME: app, DB_PASSWORD: secret, KESTRA_ADMIN_EMAIL: ana@example.com, KESTRA_ADMIN_PASSWORD: Lab-Passw0rd-1}
+  steps:
+  - {path: /ui/, want: '<html', wait: 60}
+  - {say: refused without password, path: /api/v1/main/flows/search, status: 401}
+  - {say: a job, path: /api/v1/main/flows, headers: {Content-Type: application/x-yaml}, auth: 'ana@example.com:Lab-Passw0rd-1', body: "id: aviso\nnamespace: lab\ntasks:\n- id: diz\n  type: io.kestra.plugin.core.log.Log\n  message: Bom dia\n", want: aviso}
+  - {say: runs, path: '/api/v1/main/executions/lab/aviso?wait=true', headers: {Content-Type: 'multipart/form-data; boundary=XX'}, body: "--XX\r\nContent-Disposition: form-data; name=\"x\"\r\n\r\n1\r\n--XX--\r\n", auth: 'ana@example.com:Lab-Passw0rd-1', want: SUCCESS, wait: 60}
+easyappointments-fpm:
+  web: true
+  port: 8080
+  needs: [mariadb]
+  volumes: ['data:/var/easyappointments']
+  env: {BASE_URL: 'http://127.0.0.1', DB_HOST: 127.0.0.1, DB_NAME: app, DB_USERNAME: app, DB_PASSWORD: secret, ADMIN_PASSWORD: lab-Passw0rd-1}
+  before: [{entry: /usr/local/bin/easyappointments-setup}, {entry: /usr/local/bin/easyappointments-setup}]
+  steps:
+  - {say: booking page, path: /, want: 'Easy!Appointments|book'}
+  - {say: login page, path: /index.php/login, want: 'csrf', save: {c: "csrf_token['\": =]+([0-9a-f]{32})"}}
+  - {say: a wrong password is refused, path: /index.php/login/validate, form: true, body: {username: administrator, password: wrong, csrf_token: '${c}'}, want: '"success":false'}
+  - {say: sign in, path: /index.php/login/validate, form: true, body: {username: administrator, password: lab-Passw0rd-1, csrf_token: '${c}'}, want: '"success":true'}
+  - {restart: true}
+  - {say: still signed in, path: /index.php/calendar, want: 'administrator|Calendar|calendar'}
+  - {say: settings are not served, path: /config.php, status: 404}
+phpipam-fpm:
+  web: true
+  port: 8080
+  needs: [mariadb]
+  volumes: ['data:/var/phpipam']
+  env: {IPAM_DATABASE_HOST: 127.0.0.1, IPAM_DATABASE_NAME: app, IPAM_DATABASE_USER: app, IPAM_DATABASE_PASS: secret, ADMIN_PASSWORD: lab-Passw0rd-1, OFFLINE_MODE: 'true'}
+  before: [{entry: /usr/local/bin/phpipam-setup}, {entry: /usr/local/bin/phpipam-setup}]
+  steps:
+  - {say: login page, path: /login/, want: phpipam}
+  - {say: a wrong password is refused, path: /app/login/login_check.php, form: true, body: {ipamusername: Admin, ipampassword: wrong}, want: 'nvalid|danger', status: [200, 401]}
+  - {say: sign in, path: /app/login/login_check.php, form: true, body: {ipamusername: Admin, ipampassword: lab-Passw0rd-1}, want: 'uccess'}
+  - {say: networks, path: /subnets/1/, want: Customers}
+  - {restart: true}
+  - {say: still signed in, path: /dashboard/, want: 'logout'}
+  - {say: no second installation, path: /install/, status: [200, 302, 403, 404], want: '(?i)disabled|installation error'}
+projectsend-fpm:
+  web: true
+  port: 8080
+  needs: [mariadb]
+  volumes: ['data:/var/projectsend']
+  env: {APP_KEY: 'base64:bGFiLWxhYi1sYWItbGFiLWxhYi1sYWItbGFiLTAxMjM=', APP_URL: 'http://127.0.0.1', DB_CONNECTION: mysql, DB_HOST: 127.0.0.1, DB_DATABASE: app, DB_USERNAME: app, DB_PASSWORD: secret, ADMIN_NAME: Ana, ADMIN_EMAIL: ana@example.com, ADMIN_PASSWORD: lab-Passw0rd-1-x}
+  before: [{entry: /usr/local/bin/projectsend-setup}, {entry: /usr/local/bin/projectsend-setup}]
+  steps:
+  - {say: login page, path: /login, want: 'ProjectSend'}
+  - {say: files need a login, path: /protected-files/x, status: 404}
+  - {restart: true}
+  - {say: the administrator is there, exec: [php, artisan, 'projectsend:admin', --if-none, --no-interaction], want: already exists}
+shlink-fpm:
+  web: true
+  port: 8080
+  needs: [postgres]
+  env: {DB_DRIVER: postgres, DB_HOST: 127.0.0.1, DB_NAME: app, DB_USER: app, DB_PASSWORD: secret, DEFAULT_DOMAIN: 's.example.com', INITIAL_API_KEY: lab-api-key}
+  before: [{entry: /usr/local/bin/shlink-setup}, {entry: /usr/local/bin/shlink-setup}]
+  steps:
+  - {path: /rest/health, want: pass}
+  - {say: refused without the key, path: /rest/v3/short-urls, status: 401}
+  - {say: a short link, path: /rest/v3/short-urls, headers: {X-Api-Key: lab-api-key}, body: {longUrl: 'https://example.com/matricula', customSlug: matricula}, want: matricula}
+  - {restart: true}
+  - {say: sends the visitor on, path: /matricula, status: 302, want: 'example.com/matricula'}
+  - {say: QR code and visits, path: /rest/v3/short-urls/matricula/visits, headers: {X-Api-Key: lab-api-key}, want: '"visits"'}
+self-service-password-fpm:
+  web: true
+  port: 8080
+  needs: [lldap]
+  env: {LDAP_URL: 'ldap://127.0.0.1:3890', LDAP_BINDDN: 'uid=admin,ou=people,dc=example,dc=com', LDAP_BINDPW: lab-Passw0rd-1, LDAP_BASE: 'ou=people,dc=example,dc=com', KEYPHRASE: lab-keyphrase-0123456789, SSP_LANG: pt-BR}
+  steps:
+  - {path: /, want: 'newpassword'}
+  - {say: a short password is refused, path: /, form: true, body: {login: admin, oldpassword: lab-Passw0rd-1, newpassword: curta, confirmpassword: curta}, want: 'alert-(warning|danger)'}
+  - {say: a wrong password is refused, path: /, form: true, body: {login: admin, oldpassword: wrong-wrong-1, newpassword: Nova-Senha-2026, confirmpassword: Nova-Senha-2026}, want: 'alert-(warning|danger)'}
+  - {say: changes it, path: /, form: true, body: {login: admin, oldpassword: lab-Passw0rd-1, newpassword: Nova-Senha-2026, confirmpassword: Nova-Senha-2026}, want: 'alert-success'}
+  - {say: the new one works, image: docker.io/bitnamilegacy/openldap:2.6, entry: ldapwhoami, run: [-x, -H, 'ldap://127.0.0.1:3890', -D, 'uid=admin,ou=people,dc=example,dc=com', -w, Nova-Senha-2026], want: 'admin|anonymous|dn:'}
+piwigo-fpm:
+  web: true
+  port: 8080
+  needs: [mariadb]
+  volumes: ['data:/var/piwigo']
+  env: {DB_HOST: 127.0.0.1, DB_NAME: app, DB_USERNAME: app, DB_PASSWORD: secret, ADMIN_NAME: ana, ADMIN_EMAIL: ana@example.com, ADMIN_PASSWORD: lab-Passw0rd-1, SITE_LANGUAGE: pt_BR}
+  before: [{entry: /usr/local/bin/piwigo-setup}, {entry: /usr/local/bin/piwigo-setup}]
+  steps:
+  - {path: /, want: Piwigo}
+  - {say: a wrong password is refused, path: '/ws.php?format=json', form: true, body: {method: pwg.session.login, username: ana, password: wrong}, status: [200, 401, 403], want: '"fail"'}
+  - {say: sign in, path: '/ws.php?format=json', form: true, body: {method: pwg.session.login, username: ana, password: lab-Passw0rd-1}, want: '"ok"'}
+  - {say: an album, path: '/ws.php?format=json&method=pwg.categories.add&name=Inauguracao', want: '"id":\d+'}
+  - {restart: true}
+  - {say: still there, path: '/ws.php?format=json&method=pwg.categories.getAdminList', want: Inauguracao}
+  - {say: settings are not served, path: /local/config/database.inc.php, status: 404}
+snappymail-fpm:
+  web: true
+  port: 8080
+  volumes: ['data:/var/snappymail']
+  env: {ADMIN_PASSWORD: lab-Passw0rd-1}
+  before: [{entry: /usr/local/bin/snappymail-setup}]
+  steps:
+  - {path: /, want: '(?i)snappymail'}
+  - {say: administration, path: '/?admin', want: '(?i)snappymail'}
+  - {say: knows itself, path: '/?/AppData/0/', want: '"System"', status: 200}
+  - {say: data is not served, path: /data/VERSION, status: 404}
+  - {restart: true}
+  - {say: settings are on the volume, exec: [php, -r, 'echo implode(" ", glob("/var/snappymail/_data_/_default_/configs/*.ini"));'], want: application.ini}
+baikal-fpm:
+  web: true
+  port: 8080
+  volumes: ['data:/var/baikal']
+  env: {ADMIN_PASSWORD: lab-Passw0rd-1, TZ_NAME: America/Sao_Paulo}
+  before:
+  - {entry: /usr/local/bin/baikal-setup}
+  - {entry: php, args: [-r, '$d = new PDO("sqlite:/var/baikal/Specific/db/db.sqlite"); $d->exec("INSERT INTO users (username, digesta1) VALUES (\"ana\", \"" . md5("ana:BaikalDAV:lab-Passw0rd-1") . "\")"); $d->exec("INSERT INTO principals (uri, email, displayname) VALUES (\"principals/ana\", \"ana@example.com\", \"Ana\")");']}
+  steps:
+  - {path: /, want: 'Ba'}
+  - {say: administration, path: /admin/, want: 'password|login'}
+  - {say: a wrong password is refused, path: /dav.php/calendars/ana/, method: PROPFIND, auth: 'ana:wrong', status: 401}
+  - {say: makes a calendar, path: /dav.php/calendars/ana/escola/, method: MKCALENDAR, auth: 'ana:lab-Passw0rd-1', status: 201}
+  - {say: an event, path: /dav.php/calendars/ana/escola/1.ics, method: PUT, auth: 'ana:lab-Passw0rd-1', headers: {Content-Type: text/calendar}, body: "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:lab\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTAMP:20270101T080000Z\r\nDTSTART:20270201T080000Z\r\nSUMMARY:Volta as aulas\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n", status: 201}
+  - {restart: true}
+  - {say: still there, path: /dav.php/calendars/ana/escola/1.ics, auth: 'ana:lab-Passw0rd-1', want: Volta as aulas}
+grav-fpm:
+  web: true
+  port: 8080
+  volumes: ['data:/var/grav']
+  before: [{args: [php, bin/plugin, login, newuser, --user=ana, --email=ana@example.com, --password=lab-Passw0rd-1, --permissions=b, --fullname=Ana, --title=Admin, --no-interaction]}]
+  steps:
+  - {path: /, want: 'Grav'}
+  - {say: administration, path: /admin, want: '(?i)<html', status: 200}
+  - {say: accounts are not served, path: /user/accounts/ana.yaml, status: 404}
+  - {restart: true}
+  - {say: the account is on the volume, exec: [php, -r, 'echo file_get_contents("/var/grav/user/accounts/ana.yaml");'], want: 'ana@example.com[\s\S]*hashed_password'}
+invoiceplane-fpm:
+  web: true
+  port: 8080
+  needs: [mariadb]
+  volumes: ['data:/var/invoiceplane']
+  env: {IP_URL: 'http://127.0.0.1', DB_HOSTNAME: 127.0.0.1, DB_DATABASE: app, DB_USERNAME: app, DB_PASSWORD: secret, ENCRYPTION_KEY: 'base64:bGFiLWxhYi1sYWItbGFiLWxhYi1sYWItbGFiLTAxMjM=', DEFAULT_ADMIN_EMAIL: ana@example.com, DEFAULT_ADMIN_NAME: Ana, DEFAULT_ADMIN_PASSWORD: lab-Passw0rd-1}
+  before: [{entry: /usr/local/bin/invoiceplane-setup}, {entry: /usr/local/bin/invoiceplane-setup}]
+  steps:
+  - {say: login page, path: /sessions/login, want: 'password'}
+  - {say: setup is closed, path: /setup, status: [200, 302, 303, 307, 403, 404], want: '(?i)disabled|login|not found|forbidden|location'}
+  - {say: settings are not served, path: /ipconfig.php, status: 404}
+  - {restart: true}
+  - {say: the administrator is there, exec: [/usr/local/bin/invoiceplane-setup], want: 'Users already exist'}
+backdrop-fpm:
+  web: true
+  port: 8080
+  needs: [mariadb]
+  volumes: ['data:/var/backdrop']
+  env: {DB_HOST: 127.0.0.1, DB_NAME: app, DB_USERNAME: app, DB_PASSWORD: secret, HASH_SALT: lab-salt-0123456789, SITE_NAME: Prefeitura do Laboratorio, ADMIN_NAME: ana, ADMIN_EMAIL: ana@example.com, ADMIN_PASSWORD: lab-Passw0rd-1}
+  before: [{entry: /usr/local/bin/backdrop-setup}, {entry: /usr/local/bin/backdrop-setup}]
+  steps:
+  - {path: /, want: Prefeitura do Laboratorio}
+  - {say: login form, path: /user/login, want: 'form_build_id', save: {f: 'name="form_build_id" value="([^"]+)"'}}
+  - {say: sign in, path: /user/login, form: true, body: {name: ana, pass: lab-Passw0rd-1, form_build_id: '${f}', form_id: user_login, op: Log in}, status: [200, 302, 303], want: '(?i)log out|logout|location'}
+  - {restart: true}
+  - {say: still signed in, path: /admin/dashboard, want: '(?i)dashboard'}
+  - {say: settings are not served, path: /core/profiles/standard/standard.info, status: 404}
+cyberchef:
+  port: 8080
+  steps:
+  - {path: /healthz, want: ok}
+  - {say: page, path: /, want: '(?i)CyberChef.*content-security-policy: default-src'}
+  - {say: a program file, path: /ChefWorker.js.LICENSE.txt}
+homer:
+  port: 8080
+  files:
+    /etc/homer/config.yml: "title: Portal do Laboratorio\nservices: []\n"
+  steps:
+  - {path: /healthz, want: ok}
+  - {say: page, path: /, want: '(?i)<html'}
+  - {say: own settings, path: /assets/config.yml, want: Portal do Laboratorio}
+  - {say: an unknown file, path: /assets/nothing.yml, status: 404}
+swagger-ui:
+  port: 8080
+  env: {SPEC_URLS: 'Escolas=specs/escolas.yaml,Mapas=https://example.com/mapas.json', TRY_IT_OUT: 'false'}
+  files:
+    /etc/swagger-ui/escolas.yaml: "openapi: 3.1.0\ninfo: {title: API das escolas, version: '1'}\npaths: {}\n"
+  steps:
+  - {path: /healthz, want: ok}
+  - {say: page, path: /, want: swagger-ui}
+  - {say: own list, path: /swagger-initializer.js, want: 'Escolas.*specs/escolas.yaml.*Mapas.*supportedSubmitMethods: \[\]'}
+  - {say: own description, path: /specs/escolas.yaml, want: API das escolas}
+  - {say: a program file, path: /swagger-ui-bundle.js, want: function}
+datasette:
+  port: 8080
+  volumes: ['data:/data']
+  before: [{entry: python3, args: [-c, 'import sqlite3; d = sqlite3.connect("/data/escolas.db"); d.execute("create table escolas (nome text, alunos int)"); d.executemany("insert into escolas values (?, ?)", [("Escola Azul", 310), ("Escola Verde", 120)]); d.commit()']}]
+  steps:
+  - {path: /-/versions.json, want: '0.65.7'}
+  - {say: page of the table, path: /escolas/escolas, want: Escola Azul}
+  - {say: a question in SQL, path: '/escolas.json?sql=select+sum(alunos)+as+n+from+escolas&_shape=array', want: '430'}
+  - {say: download, path: /escolas/escolas.csv, want: 'Escola Verde,120'}
+  - {say: nobody can change it, path: '/escolas.json?sql=delete+from+escolas', status: 400}
+  - {restart: true}
+  - {say: still there, path: /escolas/escolas.json, want: Escola Verde}
+radicale:
+  port: 5232
+  volumes: ['data:/var/radicale']
+  files: {/etc/radicale/users: "ana:$2y$12$DWi27TiBWWEwHS2iTURSauOnLwAW089XAepm0O6fQ58GTJeg2u1IW\n"}
+  steps:
+  - {path: /.web/, want: Radicale}
+  - {say: a wrong password is refused, path: /ana/, method: PROPFIND, auth: 'ana:wrong', status: 401, wait: 10}
+  - {say: makes a calendar, path: /ana/escola/, method: MKCALENDAR, auth: 'ana:lab-Passw0rd-1', status: 201}
+  - {say: an event, path: /ana/escola/1.ics, method: PUT, auth: 'ana:lab-Passw0rd-1', headers: {Content-Type: text/calendar}, body: "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:lab\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTAMP:20270101T080000Z\r\nDTSTART:20270201T080000Z\r\nSUMMARY:Volta as aulas\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n", status: 201}
+  - {restart: true}
+  - {say: still there, path: /ana/escola/1.ics, auth: 'ana:lab-Passw0rd-1', want: Volta as aulas}
+mapproxy:
+  port: 8080
+  volumes: ['data:/var/mapproxy']
+  steps:
+  - {path: /demo/, want: test}
+  - {say: WMS, path: '/service?SERVICE=WMS&REQUEST=GetCapabilities&VERSION=1.3.0', want: 'EPSG:31983'}
+  - {say: draws a map, path: '/service?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=test&STYLES=&SRS=EPSG:4326&BBOX=-44.1,-20.1,-43.8,-19.8&WIDTH=256&HEIGHT=256&FORMAT=image/png', want: PNG}
+  - {say: a tile, path: /tiles/1.0.0/test/webmercator/3/2/3.png, want: PNG}
+  - {say: keeps a copy, exec: [python3, -c, 'import pathlib; print(len(list(pathlib.Path("/var/mapproxy/cache").rglob("*.png"))), "copies")'], want: '[1-9]\d* copies'}
+  - {restart: true}
+  - {say: still answers, path: /tiles/1.0.0/test/webmercator/3/2/3.png, want: PNG}
+pycsw:
+  port: 8080
+  needs: [postgres]
+  env: {PYCSW_DATABASE: 'postgresql://app:secret@127.0.0.1/app', PYCSW_TITLE: Catalogo do Laboratorio, PYCSW_URL: 'http://127.0.0.1:8080/'}
+  before: [{entry: /usr/local/bin/pycsw-setup}, {entry: /usr/local/bin/pycsw-setup}]
+  steps:
+  - {path: '/?service=CSW&version=2.0.2&request=GetCapabilities', want: Catalogo do Laboratorio}
+  - say: a record
+    stdin: |
+      <?xml version="1.0"?>
+      <csw:Record xmlns:csw="http://www.opengis.net/cat/csw/2.0.2" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dct="http://purl.org/dc/terms/" xmlns:ows="http://www.opengis.net/ows"><dc:identifier>lab-1</dc:identifier><dc:title>Mapa das escolas</dc:title><dc:type>dataset</dc:type><ows:BoundingBox crs="urn:x-ogc:def:crs:EPSG:6.11:4326"><ows:LowerCorner>-20.1 -44.1</ows:LowerCorner><ows:UpperCorner>-19.8 -43.8</ows:UpperCorner></ows:BoundingBox></csw:Record>
+    exec: [python3, -c, 'import sys, os, subprocess; os.makedirs("/tmp/r", exist_ok=True); open("/tmp/r/1.xml", "w").write(sys.stdin.read()); subprocess.run(["pycsw-setup", "load", "/tmp/r"], check=True)']
+    want: '1 files loaded'
+  - {restart: true}
+  - {say: finds it, path: '/?service=CSW&version=2.0.2&request=GetRecords&typenames=csw:Record&elementsetname=full&resulttype=results&constraintlanguage=CQL_TEXT&constraint_language_version=1.1.0&constraint=dc:title+like+%27%25escolas%25%27', want: Mapa das escolas}
+  - {say: OAI-PMH, path: '/?mode=oaipmh&verb=Identify', want: OAI-PMH}
+  - {say: changes from outside are refused, path: /, headers: {Content-Type: application/xml, X-Forwarded-For: 127.0.0.1}, body: '<csw:Transaction xmlns:csw="http://www.opengis.net/cat/csw/2.0.2" service="CSW" version="2.0.2"><csw:Delete typeName="csw:Record"><csw:Constraint version="1.1.0"><csw:CqlText>dc:title like ''%escolas%''</csw:CqlText></csw:Constraint></csw:Delete></csw:Transaction>', status: [200, 400, 403], want: '(?i)not (supported|allowed|enabled)|disabled|TransactionManager'}
+locust:
+  port: 8089
+  needs: [httpd]
+  env: {LOCUST_HOST: 'http://127.0.0.1:8081'}
+  steps:
+  - {path: /, want: Locust}
+  - {say: starts five visitors, path: /swarm, form: true, body: {user_count: 5, spawn_rate: 5, host: 'http://127.0.0.1:8081'}, want: '"success": ?true'}
+  - {say: counts the requests, path: /stats/requests, want: '"name": ?"/".*"num_requests": ?[1-9]|"num_requests": ?[1-9].*"name": ?"/"', wait: 20}
+  - {say: stops, path: /stop, method: POST, want: 'success'}
+verdaccio:
+  port: 4873
+  volumes: ['data:/verdaccio/storage']
+  files: {/etc/verdaccio/users: "ana:{SHA}FGEwJQAgfJhc3k8mcEBXdOKxCzQ=\n"}
+  steps:
+  - {path: /-/ping}
+  - {say: page, path: /, want: Packages}
+  - {say: nobody signs up alone, path: '/-/user/org.couchdb.user:eva', method: PUT, body: {name: eva, password: lab-Passw0rd-1}, status: [401, 403, 409]}
+  - {say: publishing needs a login, path: /lab-pacote, method: PUT, body: {name: lab-pacote}, status: [401, 403]}
+  - {say: sign in, path: '/-/user/org.couchdb.user:ana', method: PUT, auth: 'ana:lab-Passw0rd-1', body: {name: ana, password: lab-Passw0rd-1}, status: 201, save: {t: '"token": ?"([^"]+)"'}}
+  - {say: publishes a package, path: /lab-pacote, method: PUT, headers: {Authorization: 'Bearer ${t}'}, body: {_id: lab-pacote, name: lab-pacote, dist-tags: {latest: 1.0.0}, versions: {1.0.0: {name: lab-pacote, version: 1.0.0, dist: {tarball: 'http://127.0.0.1:4873/lab-pacote/-/lab-pacote-1.0.0.tgz'}}}, _attachments: {lab-pacote-1.0.0.tgz: {content_type: application/octet-stream, data: 'H4sIAAAAAAAAA+3S3QqCMBjG8R13FbLjsk1dQnezYvQ9Ra2T6N5TUIhKOlEi+v9OXthe2APPcrs+2I2bixGpWmpMM3Vq1OPsCG1ibVSkIh0LpaNoEYvAjBmqcy4rWwSB2LrCW+969z7d/6i87b+d4b7M/NBvNAUvkqS/f/Pcf2Lq9UANHeSdP+//Kr09ObmUR7ua1Z8gq5ycyosryl3m62MdqlDJ2+TbOQEAAAAAAAAAAAAAAAC8ugOFhJryACgAAA==', length: 193}}}, status: 201}
+  - {restart: true}
+  - {say: still there, path: /lab-pacote, want: '"latest": ?"1.0.0"'}
+  - {say: a public package, path: /left-pad, want: '1\.3\.0', wait: 20}
+renovate:
+  entry: node
+  args: [-e, 'setInterval(() => {}, 1e6)']
+  steps:
+  - say: finds a new version
+    timeout: 120
+    exec: [node, -e, 'const {execFileSync: x, spawnSync: s} = require("child_process"); const fs = require("fs"); fs.mkdirSync("/tmp/p", {recursive: true}); process.chdir("/tmp/p"); fs.writeFileSync("package.json", JSON.stringify({name: "lab", dependencies: {"left-pad": "1.0.0"}})); x("git", ["init", "-q"]); x("git", ["add", "."]); const r = s("node", ["/opt/renovate/node_modules/renovate/dist/renovate.js", "--platform=local", "--dry-run=lookup"], {env: {...process.env, LOG_LEVEL: "debug", RENOVATE_CONFIG: "{\"enabledManagers\":[\"npm\"]}"}, encoding: "utf8", maxBuffer: 1e8}); console.log(r.status, (r.stdout.match(/"newVersion":"[^"]+"/g) || []).join(" "), /RE2 not usable|re2.*(unavailable|not)/i.test(r.stdout) ? "no-re2" : "re2-ok", r.stdout.slice(-300))']
+    want: '^0 .*"newVersion":"1\.3\.0".* re2-ok'

@@ -1,0 +1,81 @@
+# odoo: Odoo 20.0 Community (LGPL-3) on Red Hat's hardened Python 3.13 (Red Hat Hardened Images).
+# Source from the 20.0 branch at a pinned commit; Python packages are the versions Odoo pins in requirements.txt,
+# built in Red Hat's builder into a virtualenv. wkhtmltopdf 0.12.6.1 (patched Qt, the RHEL 9 build) for PDF reports.
+# No shell, no package manager; runs as any UID; read-only root. Data (filestore, sessions) in /var/lib/odoo;
+# extra addons in /mnt/extra-addons. Database settings come from libpq variables (PGHOST, PGUSER, PGPASSWORD...).
+ARG PY_RELEASE=3.13
+ARG BASE_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG PY_RELEASE
+ARG ODOO_COMMIT=026e4f40d4d57a6c826b074b0e9c783c8506a3ad
+ARG WKHTMLTOX_VERSION=0.12.6.1-3
+ARG TARGETARCH=amd64
+ARG WKHTMLTOX_SHA256_AMD64=357a587c82f1c8a5faf78cebb0a387f780ca51db81d9d8350af27e0bc603524b
+ARG WKHTMLTOX_SHA256_ARM64=
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 git-core gcc "python${PY_RELEASE}-devel-$(rpm -q --qf %{version} python${PY_RELEASE})" libpq-devel openldap-devel && dnf clean all
+
+# Odoo source at the pinned commit (fetched alone, not the whole history).
+RUN set -eux; git init -q /src; cd /src; \
+    git fetch -q --depth 1 https://github.com/odoo/odoo.git "${ODOO_COMMIT}"; git -c advice.detachedHead=false checkout -q FETCH_HEAD; \
+    test "$(git rev-parse HEAD)" = "${ODOO_COMMIT}"; rm -rf .git .github .tx debian setup/win32 doc
+
+# Python packages: Odoo's own pins for this Python version.
+RUN set -eux; python${PY_RELEASE} -m venv /opt/odoo/venv; \
+    /opt/odoo/venv/bin/pip install --no-cache-dir --upgrade pip; \
+    /opt/odoo/venv/bin/pip install --no-cache-dir -r /src/requirements.txt; \
+    /opt/odoo/venv/bin/pip uninstall -y pip; \
+    echo /opt/odoo/src > "$(/opt/odoo/venv/bin/python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')/odoo-src.pth"; \
+    find /opt/odoo/venv -name '__pycache__' -prune -exec rm -rf {} +
+
+# The image root: Red Hat's runtime plus the libraries Odoo and wkhtmltopdf load, and fonts for reports.
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    case "$TARGETARCH" in amd64) a=x86_64; sum=$WKHTMLTOX_SHA256_AMD64 ;; arm64) a=aarch64; sum=$WKHTMLTOX_SHA256_ARM64 ;; esac; \
+    test -n "$sum" || { echo "no pinned wkhtmltox checksum for $TARGETARCH" >&2; exit 1; }; \
+    curl -fsSL -o /tmp/wkhtmltox.rpm "https://github.com/wkhtmltopdf/packaging/releases/download/${WKHTMLTOX_VERSION}/wkhtmltox-${WKHTMLTOX_VERSION}.almalinux9.$a.rpm"; \
+    echo "$sum  /tmp/wkhtmltox.rpm" | sha256sum -c -; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      libpq openldap file-libs fontconfig google-noto-sans-fonts google-noto-serif-fonts /tmp/wkhtmltox.rpm; \
+    dnf -y --installroot=/rootfs clean all; \
+    for p in bash coreutils coreutils-single coreutils-common grep sed findutils gnulib-l10n; do \
+      ! rpm --root /rootfs -q "$p" >/dev/null 2>&1 || rpm --root /rootfs -e --nodeps --noscripts "$p"; \
+    done; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf; \
+    rm -f /rootfs/usr/local/bin/wkhtmltoimage
+RUN set -eux; mkdir -p /rootfs/opt/odoo /rootfs/var/lib/odoo /rootfs/mnt/extra-addons; \
+    cp -a /src /rootfs/opt/odoo/src; cp -a /opt/odoo/venv /rootfs/opt/odoo/venv; \
+    chgrp -R 0 /rootfs/var/lib/odoo /rootfs/mnt/extra-addons; chmod -R g=u /rootfs/var/lib/odoo /rootfs/mnt/extra-addons
+COPY rootfs/ /rootfs/
+RUN set -eux; \
+    chroot /rootfs /opt/odoo/venv/bin/python -c "import odoo.release, psycopg2, ldap, lxml, PIL, gevent, reportlab, magic; print(odoo.release.version)"; \
+    chroot /rootfs /usr/local/bin/wkhtmltopdf --version; \
+    ! find /rootfs \( -path '*/bin/sh' -o -path '*/bin/bash' -o -path '*/bin/dnf*' -o -path '*/bin/microdnf' \) | grep -q .
+
+FROM scratch
+ARG REVISION=2
+ARG APP_VERSION=20.0
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="odoo" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Odoo ${APP_VERSION} Community on Red Hat's hardened Python 3.13" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="LGPL-3.0-only" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="odoo" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Odoo ${APP_VERSION} Community (ERP, CRM, website, ...)" \
+      description="Odoo Community on Red Hat Hardened Images Python 3.13, with wkhtmltopdf for PDF reports. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Odoo ${APP_VERSION} Community" \
+      io.openshift.tags="odoo,erp,crm" \
+      io.openshift.expose-services="8069:http,8072:websocket"
+ENV PATH=/opt/odoo/venv/bin:/usr/local/bin:/usr/bin ODOO_RC=/etc/odoo/odoo.conf HOME=/var/lib/odoo LANG=C.UTF-8 TZ=UTC
+WORKDIR /var/lib/odoo
+VOLUME /var/lib/odoo
+EXPOSE 8069 8072
+USER 65532
+ENTRYPOINT ["/opt/odoo/venv/bin/python", "/opt/odoo/src/odoo-bin"]
+CMD []

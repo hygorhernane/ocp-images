@@ -1,0 +1,8 @@
+name: grav-fpm
+version: "2.2.48"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://getgrav.org
+license: MIT
+sha256: f31309f217b042c85db563cd0c0cb47cd42db5f3a066422952902b18c2a82e5a   # release

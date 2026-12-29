@@ -1,0 +1,8 @@
+name: invoiceplane-fpm
+version: "1.7.2"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.invoiceplane.com
+license: MIT
+sha256: 5d70ca0c437e9a35bdadddb4bb98dc89f5cc19527d1dad214579db7d6292f2b8   # release

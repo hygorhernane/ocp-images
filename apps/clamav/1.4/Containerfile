@@ -1,0 +1,41 @@
+# ClamAV 1.4 (LTS) from EPEL 10 on UBI 10: clamd (scanner, TCP 3310) and freshclam (signature updates) in one
+# image; run them as two containers sharing /var/lib/clamav. Any UID. The image carries no signatures: freshclam
+# downloads them (about 300 MB) on first start; clamd waits for them.
+ARG BASE_IMAGE=registry.access.redhat.com/ubi10/ubi-minimal:latest
+
+FROM registry.access.redhat.com/ubi10/ubi:latest AS build
+RUN dnf -y install https://dl.fedoraproject.org/pub/epel/epel-release-latest-10.noarch.rpm \
+ && dnf -y install --installroot /rootfs --releasever 10 --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/etc/yum.repos.d \
+      glibc-minimal-langpack coreutils-single bash ca-certificates clamd clamav clamav-freshclam \
+ && dnf --installroot /rootfs clean all \
+ && rm -rf /rootfs/var/cache/* /rootfs/var/log/dnf* /rootfs/usr/share/doc /rootfs/usr/share/man \
+           /rootfs/etc/yum.repos.d/epel*.repo
+
+FROM scratch
+ARG APP_VERSION=1.4
+ARG REVISION=2
+COPY --from=build /rootfs/ /
+COPY rootfs/ /
+COPY --chmod=0755 entrypoint.sh /usr/local/bin/clamav-entrypoint
+USER 0
+RUN rm -f /etc/clamd.d/scan.conf \
+ && install -d -m 2775 -o 1001 -g 0 /var/lib/clamav \
+ && rm -f /var/lib/clamav/*
+LABEL org.opencontainers.image.title="clamav" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="ClamAV ${APP_VERSION} clamd and freshclam on UBI 10, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="GPL-2.0-only" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="clamav" version="${APP_VERSION}" release="${REVISION}" \
+      summary="ClamAV ${APP_VERSION}" \
+      description="ClamAV ${APP_VERSION} antivirus (clamd on TCP 3310, freshclam updates) from EPEL 10 on UBI 10. Any UID." \
+      io.k8s.display-name="ClamAV ${APP_VERSION}" \
+      io.openshift.expose-services="3310:clamd" \
+      io.openshift.tags="clamav,antivirus,clamd"
+USER 1001
+VOLUME /var/lib/clamav
+EXPOSE 3310
+ENTRYPOINT ["/usr/local/bin/clamav-entrypoint"]
+CMD ["clamd"]

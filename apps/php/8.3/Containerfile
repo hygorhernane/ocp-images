@@ -1,0 +1,79 @@
+# php: PHP command line plus the extensions most PHP apps need, built the way Red Hat builds its Hardened Images:
+# an empty root filled with packages (dnf --installroot) in Red Hat's Hummingbird builder, from the public Hummingbird repository.
+# Red Hat publishes PHP 8.5 only, so the PHP packages of this series are built first by hack/build-rpms.sh from
+# Fedora's recipe (rpm/), in the same builder, and passed in as the "rpms" build context. Everything else in the
+# image is Red Hat's own Hummingbird packages. redis, apcu and zip are built from PECL source, checksums pinned.
+# No shell, no package manager, runs as any UID. php-fpm is built on top of this image (apps/php-fpm).
+ARG PHP_RELEASE=8.3.38
+ARG BUILDER_IMAGE=quay.io/hummingbird-ci/hummingbird-builder:latest
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG PHP_RELEASE
+ARG REDIS_VERSION=6.4.0
+ARG REDIS_SHA256=d57629a0f312a0b5e6ff7c8b68c57774c743904682ee0e7ac13a2f050cd1a97a
+ARG APCU_VERSION=5.2.0
+ARG APCU_SHA256=3ee4330c8405c30f2befa8af0824d634cd8a08abf0393f999a56d2e44069281b
+ARG ZIP_VERSION=1.22.8
+ARG ZIP_SHA256=9fab1f8653d40249bd433ad2c3ca02431f9a5ab06d50f988c8ec53fc6a846eef
+USER 0
+COPY --from=rpms *.rpm /rpms/
+# Same package set as Red Hat's PHP image (images/php in gitlab.com/redhat/hummingbird/containers), plus the
+# extensions apps need. Local PHP packages are ours (not signed by Red Hat); the rest are checked against Red Hat's key.
+ARG PHP_PACKAGES="php-cli php-common php-mbstring php-opcache php-pdo php-process php-sodium php-xml php-mysqlnd \
+    php-intl php-gd php-pgsql php-ldap php-soap php-bcmath php-gmp"
+RUN set -eux; mkdir -p /rootfs; \
+    rpmkeys --import /etc/pki/rpm-gpg/RPM-GPG-KEY-hummingbird-release --root /rootfs; \
+    flags="-y --use-host-config --nodocs --setopt=install_weak_deps=False"; \
+    dnf --installroot=/rootfs $flags install filesystem; \
+    files=""; for p in $PHP_PACKAGES; do files="$files /rpms/$p-${PHP_RELEASE}-*.rpm"; done; \
+    dnf --installroot=/rootfs $flags install system-release ca-certificates tzdata libzip $files; \
+    dnf -y install --setopt=install_weak_deps=0 gcc make autoconf libzip-devel findutils tar gzip gawk sed grep file /rpms/php-devel-${PHP_RELEASE}-*.rpm $files; \
+    for p in bash coreutils coreutils-single coreutils-common grep findutils gnulib-l10n sed; do \
+      ! rpm --root /rootfs -q "$p" >/dev/null 2>&1 || rpm --root /rootfs -e --nodeps --noscripts "$p"; \
+    done; \
+    dnf --installroot=/rootfs clean all; rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+
+RUN set -eux; cd /tmp; \
+    for e in "redis ${REDIS_VERSION} ${REDIS_SHA256}" "apcu ${APCU_VERSION} ${APCU_SHA256}" "zip ${ZIP_VERSION} ${ZIP_SHA256}"; do \
+      set -- $e; \
+      curl -fsSL -o "$1.tgz" "https://pecl.php.net/get/$1-$2.tgz"; \
+      echo "$3  $1.tgz" | sha256sum -c -; \
+      tar -xzf "$1.tgz"; cd "$1-$2"; phpize; ./configure --quiet; make -s -j"$(nproc)"; \
+      install -m 0755 "modules/$1.so" /rootfs/usr/lib64/php/modules/; cd /tmp; \
+    done; \
+    printf 'extension=redis.so\n' > /rootfs/etc/php.d/50-redis.ini; \
+    printf 'extension=apcu.so\napc.enable_cli=0\n' > /rootfs/etc/php.d/40-apcu.ini; \
+    printf 'extension=zip.so\n' > /rootfs/etc/php.d/40-zip.ini
+
+COPY rootfs/ /rootfs/
+RUN set -eux; \
+    mkdir -p /rootfs/var/www/html; chmod 0755 /rootfs/var/www/html; \
+    chroot /rootfs /usr/bin/php -m > /tmp/modules; \
+    for m in intl gd zip pgsql pdo_pgsql ldap soap bcmath gmp redis apcu sodium pcntl posix mbstring opcache curl openssl; do \
+      grep -qix "$m" /tmp/modules || grep -qix "zend $m" /tmp/modules || { echo "missing PHP module: $m" >&2; exit 1; }; \
+    done; \
+    ! find /rootfs \( -path '*/bin/sh' -o -path '*/bin/bash' -o -path '*/bin/dnf*' -o -path '*/bin/microdnf' \) | grep -q .
+
+FROM scratch
+ARG PHP_RELEASE
+ARG REVISION=2
+COPY --from=builder /rootfs/ /
+RUN ["/usr/bin/php", "-r", "exit(extension_loaded('sodium') && extension_loaded('intl') ? 0 : 1);"]
+
+LABEL org.opencontainers.image.title="php" \
+      org.opencontainers.image.version="${PHP_RELEASE}" \
+      org.opencontainers.image.description="PHP ${PHP_RELEASE} built on Red Hat's Hummingbird packages, with the extensions common PHP apps need" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="PHP-3.01" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="php" version="${PHP_RELEASE}" release="${REVISION}" \
+      summary="Hardened PHP ${PHP_RELEASE} command line for PHP apps" \
+      description="PHP ${PHP_RELEASE} (packages built from Fedora's recipe in Red Hat's Hummingbird builder) on Red Hat's Hummingbird packages, plus intl, gd, zip, pgsql, ldap, soap, bcmath, gmp, redis and apcu. No shell, no package manager." \
+      io.k8s.display-name="PHP ${PHP_RELEASE} (hardened)" \
+      io.openshift.tags="php,hardened"
+
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC PHP_INI_SCAN_DIR=/etc/php.d PHP_VERSION=v${PHP_RELEASE}
+WORKDIR /var/www/html
+USER 65532
+ENTRYPOINT ["/usr/bin/php"]
+CMD ["-a"]

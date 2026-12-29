@@ -1,0 +1,72 @@
+# Postfix SMTP relay built from source on UBI 10, for apps that need an SMTP server in the cluster. Postfix insists
+# on starting as root; src/postfix-single-uid.c lets it run as one unprivileged user (any UID, mapped to "postfix"
+# with nss_wrapper) and refuses any switch to another user.
+# Listens on 2525. LMDB tables (RHEL 10 has no Berkeley DB). Configure with POSTFIX_* variables (see the entrypoint).
+ARG BASE_IMAGE=registry.access.redhat.com/ubi10/ubi:latest
+FROM ${BASE_IMAGE} AS build
+ARG APP_VERSION
+ARG APP_SHA256
+# UBI has the LMDB library but not its header: take lmdb.h from Red Hat's signed source RPM of the same version.
+RUN dnf -y install --nodocs gcc make m4 findutils diffutils cpio openssl-devel cyrus-sasl-devel pcre2-devel lmdb-libs \
+ && cd /tmp && dnf -q --enablerepo='ubi-10-*-baseos-source-rpms' download --source lmdb \
+ && rpm -K lmdb-*.src.rpm | grep -q 'digests signatures OK' \
+ && rpm2cpio lmdb-*.src.rpm | cpio -idm --quiet '*.tar.gz' \
+ && tar xzf openldap-LMDB_*.tar.gz --wildcards --strip-components=3 '*/libraries/liblmdb/lmdb.h' \
+ && install -m 0644 lmdb.h /usr/include/lmdb.h && ln -s liblmdb.so.0.0.0 /usr/lib64/liblmdb.so && rm -rf /tmp/* \
+ && dnf clean all
+WORKDIR /src
+RUN set -eu; \
+    curl -fsSL -o postfix.tar.gz "https://archive.mgm51.com/mirrors/postfix-source/official/postfix-${APP_VERSION}.tar.gz" \
+      || curl -fsSL -o postfix.tar.gz "https://ftp.cs.uu.nl/mirror/postfix/postfix-release/official/postfix-${APP_VERSION}.tar.gz"; \
+    echo "${APP_SHA256}  postfix.tar.gz" | sha256sum -c -; \
+    tar xzf postfix.tar.gz --strip-components=1; \
+    make makefiles pie=yes shared=no dynamicmaps=no OPT='-O2' default_database_type=lmdb default_cache_db_type=lmdb \
+      CCARGS='-DNO_NIS -DNO_DB -DHAS_LMDB -DHAS_PCRE=2 -DUSE_TLS -DUSE_SASL_AUTH -DUSE_CYRUS_SASL -I/usr/include/sasl' \
+      AUXLIBS='-lssl -lcrypto -lsasl2' AUXLIBS_LMDB='-llmdb' AUXLIBS_PCRE='-lpcre2-8'; \
+    make -j"$(nproc)"; \
+    make non-interactive-package install_root=/out mail_owner=postfix setgid_group=postdrop \
+      manpage_directory=/usr/share/man sample_directory=/etc/postfix readme_directory=no html_directory=no; \
+    rm -rf /out/usr/share/man; /out/usr/sbin/postconf -d -c /out/etc/postfix mail_version
+COPY src/postfix-single-uid.c /src/postfix-single-uid.c
+RUN mkdir -p /out/usr/lib64 && gcc -O2 -fPIC -shared -Wall -Werror -o /out/usr/lib64/postfix-single-uid.so /src/postfix-single-uid.c -ldl
+
+FROM ${BASE_IMAGE} AS rootfs
+RUN dnf -y install --installroot /rootfs --releasever 10 --nodocs --setopt=install_weak_deps=0 \
+      glibc-minimal-langpack coreutils-single bash grep sed findutils ca-certificates \
+      openssl-libs cyrus-sasl-lib cyrus-sasl-plain lmdb-libs pcre2 nss_wrapper-libs \
+ && dnf --installroot /rootfs clean all \
+ && rm -rf /rootfs/var/cache/* /rootfs/var/log/dnf* /rootfs/usr/share/doc /rootfs/usr/share/man
+
+FROM scratch
+ARG APP_VERSION
+ARG REVISION=2
+COPY --from=rootfs /rootfs/ /
+COPY --from=build /out/ /
+COPY rootfs/ /
+USER 0
+# main.cf and master.cf are written at start into /tmp (the root filesystem may be read-only) and linked from
+# /etc/postfix. Queue in /var/spool/postfix (a volume, group 0 writable).
+RUN set -eu; chmod 0755 /usr/local/bin/postfix-entrypoint /usr/local/bin/postfix-cmd; \
+    echo 'postfix:x:1001:0:Postfix:/var/spool/postfix:/sbin/nologin' >> /etc/passwd; \
+    echo 'postfix:x:1001:' >> /etc/group; echo 'postdrop:x:90:' >> /etc/group; \
+    cp /etc/postfix/master.cf /etc/postfix/master.cf.dist; \
+    ln -sf /tmp/postfix/main.cf /etc/postfix/main.cf; ln -sf /tmp/postfix/master.cf /etc/postfix/master.cf; \
+    rm -rf /var/spool/postfix /var/lib/postfix; install -d -m 2775 -o 1001 -g 0 /var/spool/postfix; \
+    /usr/sbin/postconf -d mail_version default_database_type
+LABEL org.opencontainers.image.title="postfix" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Postfix SMTP relay, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="IPL-1.0 OR EPL-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="postfix" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Postfix SMTP relay, non-root" \
+      description="Postfix ${APP_VERSION} built from Wietse Venema's signed source on UBI 10. Any UID, port 2525." \
+      io.k8s.display-name="postfix ${APP_VERSION}" \
+      io.openshift.expose-services="2525:smtp" \
+      io.openshift.tags="postfix,smtp,mail"
+ENV HOME=/tmp
+USER 1001
+VOLUME /var/spool/postfix
+EXPOSE 2525
+ENTRYPOINT ["/usr/local/bin/postfix-entrypoint"]

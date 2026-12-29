@@ -1,0 +1,41 @@
+# ghost: Ghost (blog and newsletters) on Red Hat's hardened Node.js 24. The npm package (integrity pinned) with its own packages.
+# Runs as any UID with a read-only root; themes, images and settings in /var/lib/ghost.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/nodejs:24
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/nodejs:24-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=6.85.2
+ARG APP_INTEGRITY=sha512-D+IX+7ePtWw/pddhefyyZ/tH11ww6ZqAjp+kZcP8soinyKcGQBjeJHYnP0lsSG6fMXjAv1YEHQPgMMg3YJmxpg==
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 gcc-c++ make python3 tar gzip findutils && dnf clean all
+RUN set -eux; mkdir -p /rootfs/opt/ghost /rootfs/var/lib/ghost /tmp/p; cd /tmp/p; \
+    npm pack "ghost@${APP_VERSION}" >/dev/null; test "$(node -p '"sha512-"+crypto.createHash("sha512").update(fs.readFileSync(process.argv[1])).digest("base64")' ghost-*.tgz)" = "$APP_INTEGRITY"; \
+    tar -xzf ghost-*.tgz -C /rootfs/opt/ghost --strip-components=1; cd /rootfs/opt/ghost; \
+    npm install -g --no-audit --no-fund pnpm@12.30.1; pnpm install --prod --frozen-lockfile --package-import-method=copy --store-dir=/tmp/pnpm-store; node -e 'require("better-sqlite3")'; \
+    mkdir -p /rootfs/usr/share/ghost; mv content /rootfs/usr/share/ghost/content; ln -s /var/lib/ghost/content content; \
+    chgrp 0 /rootfs/var/lib/ghost; chmod 0775 /rootfs/var/lib/ghost; chmod -R a+rX,go-w /rootfs/opt /rootfs/usr/share/ghost
+COPY rootfs/ /rootfs/
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=6.85.2
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="ghost" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Ghost ${APP_VERSION} on Red Hat's hardened Node.js 24" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="ghost" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Ghost ${APP_VERSION}, blog and newsletters" \
+      description="Ghost on Red Hat's hardened Node.js 24. No package manager, runs as any UID." \
+      io.k8s.display-name="Ghost ${APP_VERSION}" \
+      io.openshift.tags="ghost,blog,cms,newsletter" \
+      io.openshift.expose-services="2368:http"
+ENV NODE_ENV=production HOME=/tmp TZ=UTC database__client=mysql server__host=0.0.0.0 server__port=2368 paths__contentPath=/var/lib/ghost/content logging__transports='["stdout"]' privacy__useUpdateCheck=false
+WORKDIR /opt/ghost
+VOLUME /var/lib/ghost
+EXPOSE 2368
+USER 65532
+ENTRYPOINT ["node", "/usr/local/lib/ghost/entrypoint.js"]
+CMD ["node", "index.js"]

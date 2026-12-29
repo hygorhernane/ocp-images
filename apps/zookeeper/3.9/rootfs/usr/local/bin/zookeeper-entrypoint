@@ -1,0 +1,25 @@
+#!/bin/bash
+# Write zoo.cfg and myid from the environment, then start ZooKeeper. A mounted file (ZOO_CFG) is used as it is.
+set -euo pipefail
+if [ $# -gt 0 ]; then exec "$@"; fi
+cfg=${ZOO_CFG:-/tmp/zookeeper/zoo.cfg}
+if [ -z "${ZOO_CFG:-}" ]; then
+  mkdir -p /tmp/zookeeper
+  {
+    echo "dataDir=/data"; echo "dataLogDir=/datalog"; echo "clientPort=2181"
+    echo "tickTime=${ZOO_TICK_TIME:-2000}"; echo "initLimit=${ZOO_INIT_LIMIT:-10}"; echo "syncLimit=${ZOO_SYNC_LIMIT:-5}"
+    echo "maxClientCnxns=${ZOO_MAX_CLIENT_CNXNS:-60}"; echo "standaloneEnabled=${ZOO_STANDALONE_ENABLED:-true}"
+    echo "autopurge.snapRetainCount=${ZOO_AUTOPURGE_SNAPRETAINCOUNT:-3}"; echo "autopurge.purgeInterval=${ZOO_AUTOPURGE_PURGEINTERVAL:-24}"
+    echo "4lw.commands.whitelist=${ZOO_4LW_COMMANDS_WHITELIST:-srvr,ruok,mntr}"
+    echo "admin.serverPort=8080"
+    echo "metricsProvider.className=org.apache.zookeeper.metrics.prometheus.PrometheusMetricsProvider"; echo "metricsProvider.httpPort=7000"
+    for s in ${ZOO_SERVERS:-}; do echo "$s"; done      # server.1=zk-0.zk:2888:3888;2181 server.2=...
+  } > "$cfg"
+fi
+# The number of this server: ZOO_MY_ID, or the pod's number in a StatefulSet plus one.
+if [ -n "${ZOO_SERVERS:-}${ZOO_CFG:-}" ] && [ ! -s /data/myid ]; then
+  id=${ZOO_MY_ID:-}; if [ -z "$id" ] && [[ $(hostname) =~ -([0-9]+)$ ]]; then id=$((BASH_REMATCH[1] + 1)); fi
+  echo "${id:-1}" > /data/myid
+fi
+exec java -XX:MaxRAMPercentage=75 ${ZOO_JAVA_OPTS:-} -Dlogback.configurationFile=/opt/zookeeper/conf/logback.xml -Dzookeeper.log.dir=/tmp \
+  -cp "/opt/zookeeper/lib/*:/opt/zookeeper/conf" org.apache.zookeeper.server.quorum.QuorumPeerMain "$cfg"

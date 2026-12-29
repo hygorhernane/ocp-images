@@ -1,0 +1,8 @@
+name: trino
+version: "484"
+revision: 1
+base: registry.access.redhat.com/hi/openjdk:25-runtime   # builder: openjdk:25-runtime-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://trino.io
+license: Apache-2.0
+sha256: 4b2d05f2e52fcc156b2f137cabc886353e5dde782d12bf71e290ffc13463b81a

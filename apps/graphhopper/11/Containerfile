@@ -1,0 +1,40 @@
+# GraphHopper 11.2: finds the way by car, bicycle or on foot, from OpenStreetMap.
+# The project's own release (SHA-256 pinned) on Red Hat's hardened OpenJDK 21. No shell, no package manager. Runs
+# as any UID with a read-only root; data in /data.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=11.2
+ARG APP_SHA256=d896ca70d4623131d8e1afff0f839ce7c5a3640ed3043c87e6c53193e6719136
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://github.com/graphhopper/graphhopper/releases/download/${APP_VERSION}/graphhopper-web-${APP_VERSION}.jar"; echo "$APP_SHA256  app.dl" | sha256sum -c -; \
+    mkdir -p /rootfs/opt/graphhopper; install -m 0644 app.dl /rootfs/opt/graphhopper/graphhopper.jar; \
+    mkdir -p /rootfs/data; chgrp 0 /rootfs/data; chmod 0775 /rootfs/data
+COPY rootfs/ /rootfs/
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=11.2
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="graphhopper" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="GraphHopper ${APP_VERSION} on Red Hat's hardened OpenJDK 21, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="graphhopper" version="${APP_VERSION}" release="${REVISION}" \
+      summary="GraphHopper ${APP_VERSION}, finds the way by car, bicycle or on foot, from OpenStreetMap" \
+      description="GraphHopper on Red Hat's hardened OpenJDK 21. No package manager, runs as any UID." \
+      io.k8s.display-name="GraphHopper ${APP_VERSION}" \
+      io.openshift.tags="graphhopper,maps,routing,openstreetmap" \
+      io.openshift.expose-services="8989:http,8990:admin"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC
+WORKDIR /data
+VOLUME /data
+EXPOSE 8989 8990
+USER 65532
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=70", "-Djava.io.tmpdir=/tmp", "-jar", "/opt/graphhopper/graphhopper.jar"]
+CMD ["server", "/etc/graphhopper/config.yml"]

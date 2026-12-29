@@ -1,0 +1,24 @@
+#!/bin/bash
+# Prepares /var/solr (solr.xml, zoo.cfg, logs) and optionally creates one core at first start, then runs Solr.
+#   SOLR_CORE          name of a core to create if it does not exist (e.g. ckan)
+#   SOLR_CONFIGSET     config set to copy for it (default: Solr's _default)
+#   SOLR_CORE_SCHEMA   a schema file to use as that core's schema (e.g. CKAN's schema.xml), replacing the config set's
+set -euo pipefail
+umask 0002
+mkdir -p "$SOLR_HOME" "$SOLR_LOGS_DIR"
+[ -f "$SOLR_HOME/solr.xml" ] || cp /opt/solr/server/solr/solr.xml "$SOLR_HOME/"
+[ -f "$SOLR_HOME/zoo.cfg" ]  || cp /opt/solr/server/solr/zoo.cfg "$SOLR_HOME/"
+if [ -n "${SOLR_CORE:-}" ] && [ ! -e "$SOLR_HOME/$SOLR_CORE/core.properties" ]; then
+  src=${SOLR_CONFIGSET:-/opt/solr/server/solr/configsets/_default}
+  [ -d "$src/conf" ] || { echo "solr-entrypoint: config set $src has no conf/ folder" >&2; exit 1; }
+  rm -rf "$SOLR_HOME/$SOLR_CORE"; mkdir -p "$SOLR_HOME/$SOLR_CORE"
+  cp -R "$src/conf" "$SOLR_HOME/$SOLR_CORE/conf"
+  if [ -n "${SOLR_CORE_SCHEMA:-}" ]; then
+    [ -f "$SOLR_CORE_SCHEMA" ] || { echo "solr-entrypoint: schema $SOLR_CORE_SCHEMA not found" >&2; exit 1; }
+    rm -f "$SOLR_HOME/$SOLR_CORE/conf/managed-schema" "$SOLR_HOME/$SOLR_CORE/conf/managed-schema.xml"
+    cp "$SOLR_CORE_SCHEMA" "$SOLR_HOME/$SOLR_CORE/conf/managed-schema.xml"
+  fi
+  echo "name=$SOLR_CORE" > "$SOLR_HOME/$SOLR_CORE/core.properties"
+  echo "solr-entrypoint: created core $SOLR_CORE from $src${SOLR_CORE_SCHEMA:+ with schema $SOLR_CORE_SCHEMA}"
+fi
+exec "$@"

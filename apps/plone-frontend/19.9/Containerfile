@@ -1,0 +1,49 @@
+# plone-frontend: Volto, the website of Plone 6, on Red Hat's hardened Node.js 24. Built from the source of the release
+# (commit and SHA-256 pinned) with the exact packages of its lock file. Needs the plone image. No shell, no package
+# manager; runs as any UID with a read-only root. Your own add-ons and theme need an image of your own.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/nodejs:24
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/nodejs:24-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=19.9.0
+ARG APP_SHA256
+ARG VOLTO_COMMIT=c5098d5f23dfbb3325d541f367195aa7bc7b07b5
+ARG PNPM_VERSION=10.34.9
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 gcc-c++ make python3 git tar gzip findutils && dnf clean all
+ENV CI=true HUSKY=0 CYPRESS_INSTALL_BINARY=0 NODE_OPTIONS=--max-old-space-size=6144
+RUN set -eux; test -n "${APP_SHA256}"; mkdir /src; cd /src; curl -fsSL -o /tmp/volto.tgz "https://github.com/plone/volto/archive/${VOLTO_COMMIT}.tar.gz"; \
+    echo "${APP_SHA256}  /tmp/volto.tgz" | sha256sum -c -; tar -xzf /tmp/volto.tgz --strip-components=1; \
+    test "$(node -p 'require("./packages/volto/package.json").version')" = "$APP_VERSION"; \
+    npm install -g --no-audit --no-fund "pnpm@${PNPM_VERSION}"; git init -q .; \
+    pnpm install --frozen-lockfile --filter '@plone/volto...' --store-dir=/tmp/store
+RUN set -eux; cd /src; pnpm --filter @plone/volto build; test -f packages/volto/build/server.js
+# Only the packages the server loads go into the image: @vercel/nft follows every import, starting at the built server.
+COPY trace.mjs /src/packages/volto/trace.mjs
+COPY start.cjs /rootfs/opt/plone-frontend/start.cjs
+RUN set -eux; mkdir /tmp/nft; cd /tmp/nft; npm install --no-audit --no-fund @vercel/nft@1.11.23 >/dev/null; \
+    cd /src/packages/volto; NODE_PATH=/tmp/nft/node_modules node trace.mjs /src /rootfs/opt/plone-frontend; \
+    chmod -R a+rX,go-w /rootfs/opt; du -sh /rootfs/opt
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=19.9.0
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="plone-frontend" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Volto ${APP_VERSION}, the website of Plone 6, on Red Hat's hardened Node.js 24" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="plone-frontend" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Volto ${APP_VERSION}, the website of Plone 6" \
+      description="Volto, the website of Plone 6, on Red Hat's hardened Node.js 24. No package manager, runs as any UID." \
+      io.k8s.display-name="Plone website (Volto ${APP_VERSION})" \
+      io.openshift.tags="plone,volto,cms,portal,nodejs" \
+      io.openshift.expose-services="3000:http"
+ENV NODE_ENV=production PORT=3000 HOME=/tmp TZ=UTC
+WORKDIR /opt/plone-frontend/packages/volto
+EXPOSE 3000
+USER 65532
+ENTRYPOINT ["node"]
+CMD ["/opt/plone-frontend/start.cjs"]

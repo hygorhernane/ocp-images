@@ -1,0 +1,43 @@
+# omeka-s-fpm: Omeka S (digital collections and online exhibitions) on our hardened php-fpm 8.5 (Red Hat Hardened
+# Images: no shell, no package manager). Serves FastCGI on port 9000; the generic nginx image is the web front (nginx-
+# site.conf). The code is read-only; data in /var/omeka-s (a volume).
+ARG BASE_IMAGE=quay.io/hygorhernane/php-fpm:8.5.14
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG APP_VERSION
+ARG APP_SHA256
+RUN microdnf -y install tar gzip unzip findutils && microdnf clean all
+RUN set -eux; \
+    test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; exit 1; }; \
+    curl -fsSL -o /tmp/app.dl "https://github.com/omeka/omeka-s/releases/download/v${APP_VERSION}/omeka-s-${APP_VERSION}.zip"; echo "${APP_SHA256}  /tmp/app.dl" | sha256sum -c -; \
+    mkdir -p /src/app /out/usr/share/omeka-s /out/var; cd /src/app; \
+    unzip -q /tmp/app.dl -d /tmp/x; cp -r /tmp/x/omeka-s/. .; mkdir -p /out/usr/share/omeka-s; mv files themes modules /out/usr/share/omeka-s/; rm -rf logs config/database.ini config/local.config.php; \
+    ln -s /var/omeka-s/files files; ln -s /var/omeka-s/themes themes; ln -s /var/omeka-s/modules modules; ln -s /var/omeka-s/logs logs; ln -s /tmp/omeka-database.ini config/database.ini; ln -s /usr/share/omeka-s/local.config.php config/local.config.php; \
+    install -d -m 2775 /out/var/omeka-s; chmod -R u=rwX,g=rX,o=rX /src/app /out/usr/share/omeka-s
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=1
+COPY --from=fetch --chown=0:0 /src/app/ /var/www/html/
+COPY --from=fetch --chown=0:0 /out/usr/share/omeka-s/ /usr/share/omeka-s/
+COPY rootfs/ /
+# The base has no shell: the data folder is made in the build stage and copied in (group 0, group-writable).
+COPY --from=fetch --chown=65532:0 /out/var/ /var/
+USER 65532
+
+LABEL org.opencontainers.image.title="omeka-s-fpm" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Omeka S ${APP_VERSION} (PHP-FPM) for OpenShift and Kubernetes" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="GPL-3.0-only" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="omeka-s-fpm" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Omeka S ${APP_VERSION}, digital collections and online exhibitions" \
+      description="Omeka S ${APP_VERSION} on hardened PHP-FPM 8.5 (no shell, no package manager). Code read-only; data in /var/omeka-s." \
+      io.k8s.display-name="Omeka S ${APP_VERSION} (PHP-FPM)" \
+      io.openshift.expose-services="9000:fastcgi" \
+      io.openshift.tags="omeka,library,archive,museum,php"
+
+VOLUME /var/omeka-s
+ENTRYPOINT ["/usr/local/bin/omeka-s-entrypoint"]
+CMD ["/usr/sbin/php-fpm", "--nodaemonize", "--fpm-config", "/etc/php-fpm.conf"]

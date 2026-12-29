@@ -1,0 +1,8 @@
+name: phpipam-fpm
+version: "1.9.5"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://phpipam.net
+license: GPL-3.0-only
+sha256: 92fb509280a4c5247edab240aecbfa59b01abd3e636ce0a4c68dd47f6d83ae66   # release; other packages from its composer.lock

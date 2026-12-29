@@ -1,0 +1,51 @@
+# Apache NiFi 2.13.0: moves data between systems and changes it on the way, drawn as a flow in the browser.
+# The project's own release (SHA-256 pinned) on Red Hat's hardened OpenJDK 21. Adds only the small tools its start
+# scripts need. No package manager. Runs as any UID with a read-only root; data in /var/nifi.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=2.13.0
+ARG APP_SHA256=9e08620e8a329148448da1f3ab5020b4684478797cac059cb44f42bc5c2e700d
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      bash coreutils-single; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf* /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://downloads.apache.org/nifi/${APP_VERSION}/nifi-${APP_VERSION}-bin.zip" || curl -fsSL -o app.dl "https://archive.apache.org/dist/nifi/${APP_VERSION}/nifi-${APP_VERSION}-bin.zip"; echo "$APP_SHA256  app.dl" | sha256sum -c -; \
+    unzip -q app.dl; mkdir -p /rootfs/opt; mv "nifi-${APP_VERSION}" /rootfs/opt/nifi; rm -rf app.dl /rootfs/opt/nifi/bin /rootfs/opt/nifi/docs; sed -i -e "/^java.arg.[23]=/d" /rootfs/opt/nifi/conf/bootstrap.conf; \
+    sed -i -e 's#^nifi[.]nar[.]library[.]directory=.*#nifi.nar.library.directory=/opt/nifi/lib#' -e 's#^nifi[.]nar[.]library[.]autoload[.]directory=.*#nifi.nar.library.autoload.directory=/var/nifi/extensions#' -e 's#^nifi[.]nar[.]working[.]directory=.*#nifi.nar.working.directory=/tmp/nifi-work/nar/#' -e 's#^nifi[.]web[.]jetty[.]working[.]directory=.*#nifi.web.jetty.working.directory=/tmp/nifi-work/jetty#' -e 's#^nifi[.]python[.]framework[.]source[.]directory=.*#nifi.python.framework.source.directory=/opt/nifi/python/framework#' -e 's#^nifi[.]python[.]extensions[.]source[.]directory[.]default=.*#nifi.python.extensions.source.directory.default=/var/nifi/python_extensions#' -e 's#^nifi[.]python[.]working[.]directory=.*#nifi.python.working.directory=/tmp/nifi-work/python#' -e 's#^nifi[.]web[.]https[.]host=.*#nifi.web.https.host=#' /rootfs/opt/nifi/conf/nifi.properties; chmod -R a+rX,go-w /rootfs/opt/nifi; \
+    mkdir -p /rootfs/var/nifi; chgrp 0 /rootfs/var/nifi; chmod 0775 /rootfs/var/nifi
+COPY rootfs/ /rootfs/
+RUN chmod 0755 /rootfs/usr/local/bin/nifi-entrypoint
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=2.13.0
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="nifi" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Apache NiFi ${APP_VERSION} on Red Hat's hardened OpenJDK 21, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="nifi" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Apache NiFi ${APP_VERSION}, moves data between systems and changes it on the way, drawn as a flow in the browser" \
+      description="Apache NiFi on Red Hat's hardened OpenJDK 21. No package manager, runs as any UID." \
+      io.k8s.display-name="Apache NiFi ${APP_VERSION}" \
+      io.openshift.tags="nifi,data,integration,etl" \
+      io.openshift.expose-services="8443:https"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC JAVA_HOME=/usr/lib/jvm/java-21-openjdk PATH=/usr/local/bin:/usr/bin
+WORKDIR /var/nifi
+VOLUME /var/nifi
+EXPOSE 8443
+USER 65532
+ENTRYPOINT ["/usr/local/bin/nifi-entrypoint"]
+CMD ["run"]

@@ -1,0 +1,9 @@
+name: pyroscope
+version: "2.5.1"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://grafana.com/oss/pyroscope/
+license: AGPL-3.0-only
+sha256_amd64: 65182f7e2caf15ffd7ed6f3493343957f3ba77215cc8b7d5ab0b08dea49c31e8   # the project's own checksum list
+sha256_arm64: edf8735cefb595723ecc469477e7f0ede90e87e7b30f9de3b40e3d5f7c20387e

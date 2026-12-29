@@ -1,0 +1,35 @@
+# Zipkin 3.6.1: distributed tracing server.
+# The project's own release (SHA-256 pinned) on Red Hat's hardened OpenJDK 21. No shell, no package manager. Runs
+# as any UID with a read-only root.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=3.6.1
+ARG APP_SHA256=d8326e0ed4f43855dba81228f688554706e52578a7c782d9a90b73f8680654a1
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://repo1.maven.org/maven2/io/zipkin/zipkin-server/${APP_VERSION}/zipkin-server-${APP_VERSION}-exec.jar"; echo "$APP_SHA256  app.dl" | sha256sum -c -; \
+    mkdir -p /rootfs/opt/zipkin; install -m 0644 app.dl /rootfs/opt/zipkin/zipkin.jar
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=3.6.1
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="zipkin" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Zipkin ${APP_VERSION} on Red Hat's hardened OpenJDK 21, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="zipkin" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Zipkin ${APP_VERSION}, distributed tracing server" \
+      description="Zipkin on Red Hat's hardened OpenJDK 21. No package manager, runs as any UID." \
+      io.k8s.display-name="Zipkin ${APP_VERSION}" \
+      io.openshift.tags="zipkin,tracing" \
+      io.openshift.expose-services="9411:http"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC
+EXPOSE 9411
+USER 65532
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/opt/zipkin/zipkin.jar"]

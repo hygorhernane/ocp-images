@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE hibernate-configuration PUBLIC
+  "-//Hibernate/Hibernate Configuration DTD//EN"
+  "http://www.hibernate.org/dtd/hibernate-configuration-3.0.dtd">
+<!-- PostgreSQL. Written at start by xwiki-entrypoint from XWIKI_DB_* variables. -->
+<hibernate-configuration>
+  <session-factory>
+    <property name="show_sql">false</property>
+    <property name="use_outer_join">true</property>
+    <property name="jdbc.use_scrollable_resultset">false</property>
+    <property name="dbcp.defaultAutoCommit">false</property>
+    <property name="dbcp.maxTotal">@DB_POOL_MAX@</property>
+    <property name="dbcp.maxIdle">5</property>
+    <property name="dbcp.maxWaitMillis">30000</property>
+    <property name="connection.provider_class">com.xpn.xwiki.store.DBCPConnectionProvider</property>
+    <property name="connection.url">jdbc:postgresql://@DB_HOST@:@DB_PORT@/@DB_NAME@@DB_PARAMS@</property>
+    <property name="connection.username">@DB_USER@</property>
+    <property name="connection.password">@DB_PASSWORD@</property>
+    <property name="connection.driver_class">org.postgresql.Driver</property>
+    <property name="jdbc.use_streams_for_binary">false</property>
+    <property name="xwiki.virtual_mode">schema</property>
+    <property name="hibernate.connection.charSet">UTF-8</property>
+    <property name="hibernate.connection.useUnicode">true</property>
+    <property name="hibernate.connection.characterEncoding">utf8</property>
+    <mapping resource="xwiki.postgresql.hbm.xml"/>
+    <mapping resource="feeds.hbm.xml"/>
+    <mapping resource="instance.hbm.xml"/>
+    <mapping resource="notification-filter-preferences.hbm.xml"/>
+    <mapping resource="mailsender.hbm.xml"/>
+  </session-factory>
+</hibernate-configuration>

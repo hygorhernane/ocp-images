@@ -1,0 +1,8 @@
+name: piwigo-fpm
+version: "16.5.0"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://piwigo.org
+license: GPL-2.0-or-later
+sha256: 09bffe6274c19fdfe007ce52af9a09e9f453ac86ee965a9bb58df4ed86a1e1fa   # file on the project's site; it publishes no checksum

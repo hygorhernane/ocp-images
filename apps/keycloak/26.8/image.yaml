@@ -1,0 +1,8 @@
+name: keycloak
+version: "26.8.4"
+revision: 2
+base: registry.access.redhat.com/ubi10/openjdk-21-runtime:latest
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.keycloak.org
+license: Apache-2.0
+sha256: 2668ac3b86df262d3ee1356ab90610606d2648ef7f0cce7b718d62be52e9f9cd   # GitHub release asset digest

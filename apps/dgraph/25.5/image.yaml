@@ -1,0 +1,9 @@
+name: dgraph
+version: "25.5.2"
+revision: 1
+base: registry.access.redhat.com/hi/core-runtime:2.43   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://dgraph.io
+license: Apache-2.0
+sha256_amd64: 663bbbe57f26dd58412a8fc27d7496f61dc6872fb033c2fe552094a0c017052d   # GitHub release asset digest
+sha256_arm64: f8ddd9d2fce82348c33a7aa5311509deb25fd76a6f0999a0077adc76a21341e0

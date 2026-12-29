@@ -1,0 +1,8 @@
+name: typo3-fpm
+version: "14.3.14"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://typo3.org
+license: GPL-2.0-or-later
+sha256: 38d44433d9297b96696401f3d98cb5f7e46515078edd62c58d3548f6563bf764   # release

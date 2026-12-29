@@ -1,0 +1,9 @@
+name: rqlite
+version: "10.11.1"
+revision: 1
+base: registry.access.redhat.com/hi/core-runtime:2.43   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://rqlite.io
+license: MIT
+sha256_amd64: 5a6c6c7a8c7ad4cc11760cf6597497421ddd03fa2f8499162df2482af71e22a2   # GitHub release asset digest
+sha256_arm64: 83ddc20b2c8ee95035ac97f6782fa524d8171cc67ece564d2b1e862c40fa0ce6

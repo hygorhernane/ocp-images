@@ -1,0 +1,47 @@
+# RustDesk Server 1.1.16: own server for remote support with RustDesk.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /data.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip xz unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=1.1.16
+ARG SHA256_AMD64=0565c41affe6c3f409b0bddfaf5a24ccbf3f64f5f8e3fec250b69a0d5f6bdbcf
+ARG SHA256_ARM64=6a4ae3c5ca257a4278ded72fd17eb2ca4eeb0356a5425e63a3e7fcb0ec6c155c
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/rustdesk-server; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=amd64; sum=$SHA256_AMD64; url="https://github.com/rustdesk/rustdesk-server/releases/download/${APP_VERSION}/rustdesk-server-linux-amd64.zip" ;; \
+      arm64) XARCH=arm64v8; sum=$SHA256_ARM64; url="https://github.com/rustdesk/rustdesk-server/releases/download/${APP_VERSION}/rustdesk-server-linux-arm64v8.zip" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; unzip -q app.dl -d app; \
+    install -m 0755 "app/${XARCH}/hbbs" /rootfs/usr/local/bin/hbbs; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/rustdesk-server/ \;; \
+    mkdir -p /rootfs/data; chmod 0775 /rootfs/data
+RUN install -m 0755 /tmp/app/*/hbbr /tmp/app/*/rustdesk-utils /rootfs/usr/local/bin/
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=1.1.16
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="rustdesk-server" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="RustDesk Server ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="rustdesk-server" version="${APP_VERSION}" release="${REVISION}" \
+      summary="RustDesk Server ${APP_VERSION}, own server for remote support with RustDesk" \
+      description="The RustDesk Server release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="RustDesk Server ${APP_VERSION}" \
+      io.openshift.tags="rustdesk,remote-support,helpdesk" \
+      io.openshift.expose-services="21115:nat,21116:id,21118:web"
+ENV HOME=/data TZ=UTC
+WORKDIR /data
+VOLUME /data
+EXPOSE 21115 21116 21118
+USER 65532
+ENTRYPOINT ["/usr/local/bin/hbbs"]

@@ -1,0 +1,7 @@
+name: cryptpad
+version: "2026.10.2"
+revision: 2
+base: registry.access.redhat.com/ubi10/nodejs-22-minimal:latest
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/cryptpad/cryptpad
+license: AGPL-3.0-or-later

@@ -1,0 +1,8 @@
+name: geoserver
+version: "3.0.3"
+revision: 1
+base: registry.access.redhat.com/hi/openjdk:21-runtime   # builder: openjdk:21-runtime-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://geoserver.org
+license: GPL-2.0-or-later
+sha256: 9a12cf66c564b55d6834c94946351ced8ace42ca5b1505afbeec296e1ff1d476

@@ -1,0 +1,46 @@
+# GeoServer 3.0.3: publishes maps and geographic data: WMS, WFS, WCS, WMTS.
+# The project's own release (SHA-256 pinned) on Red Hat's hardened OpenJDK 21. Adds only fonts, for the labels on the maps. No package manager. Runs as any UID with a read-only root; data in /var/geoserver.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=3.0.3
+ARG APP_SHA256=9a12cf66c564b55d6834c94946351ced8ace42ca5b1505afbeec296e1ff1d476
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      fontconfig google-noto-sans-vf-fonts; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf* /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://downloads.sourceforge.net/project/geoserver/GeoServer/${APP_VERSION}/geoserver-${APP_VERSION}-bin.zip"; echo "$APP_SHA256  app.dl" | sha256sum -c -; \
+    mkdir app; cd app; unzip -q ../app.dl; rm -rf data_dir logs bin; ln -s /tmp logs; mkdir -p /rootfs/opt; mv /tmp/app /rootfs/opt/geoserver; cd /tmp; chmod -R a+rX,go-w /rootfs/opt/geoserver; \
+    mkdir -p /rootfs/var/geoserver; chgrp 0 /rootfs/var/geoserver; chmod 0775 /rootfs/var/geoserver
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=3.0.3
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="geoserver" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="GeoServer ${APP_VERSION} on Red Hat's hardened OpenJDK 21, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="GPL-2.0-or-later" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="geoserver" version="${APP_VERSION}" release="${REVISION}" \
+      summary="GeoServer ${APP_VERSION}, publishes maps and geographic data: WMS, WFS, WCS, WMTS" \
+      description="GeoServer on Red Hat's hardened OpenJDK 21. No package manager, runs as any UID." \
+      io.k8s.display-name="GeoServer ${APP_VERSION}" \
+      io.openshift.tags="geoserver,maps,gis,ogc" \
+      io.openshift.expose-services="8080:http"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC JAVA_HOME=/usr/lib/jvm/java-21-openjdk PATH=/usr/local/bin:/usr/bin GEOSERVER_DATA_DIR=/var/geoserver
+WORKDIR /opt/geoserver
+VOLUME /var/geoserver
+EXPOSE 8080
+USER 65532
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "--add-exports", "java.desktop/sun.awt.image=ALL-UNNAMED", "--add-opens", "java.base/java.lang=ALL-UNNAMED", "--add-opens", "java.base/java.util=ALL-UNNAMED", "--add-opens", "java.base/java.lang.reflect=ALL-UNNAMED", "--add-opens", "java.base/java.text=ALL-UNNAMED", "--add-opens", "java.desktop/java.awt.font=ALL-UNNAMED", "--add-opens", "java.desktop/sun.awt.image=ALL-UNNAMED", "--add-opens", "java.naming/com.sun.jndi.ldap=ALL-UNNAMED", "--add-opens", "java.desktop/sun.java2d.pipe=ALL-UNNAMED", "-Djava.awt.headless=true", "-Djetty.base=/opt/geoserver", "-jar", "/opt/geoserver/start.jar"]

@@ -1,0 +1,52 @@
+# spark: Apache Spark 4.3 (binary release for Hadoop 3, SHA-512 pinned; the release is also GPG-signed by the ASF)
+# on Red Hat's hardened OpenJDK 21 runtime (Red Hat Hardened Images), with Python 3 for PySpark.
+# Spark's own Kubernetes entrypoint (/opt/entrypoint.sh) is used as is: spark-submit --master k8s://... starts
+# drivers and executors from this image. Adds only bash, coreutils, procps-ng, tini and python3 from Red Hat's
+# Hummingbird packages (Spark's scripts need a shell). No package manager; runs as any UID.
+ARG JDK_RELEASE=21
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:${JDK_RELEASE}-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:${JDK_RELEASE}-runtime-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=4.3.0
+ARG APP_SHA512=51a2473d09c74b6b755d3c4158275922fe4fed9c3801d9e48ade6083dc03b45693274020fe0fcf2be2a607a6a828f7159f78609ef913049e98c1882d2d0aab5f
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip && dnf clean all
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      bash coreutils procps-ng tini findutils grep sed gawk hostname python3; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+RUN set -eux; cd /tmp; f="spark-${APP_VERSION}-bin-hadoop3"; \
+    { curl -fsSL -o spark.tgz "https://dlcdn.apache.org/spark/spark-${APP_VERSION}/$f.tgz" || curl -fsSL -o spark.tgz "https://archive.apache.org/dist/spark/spark-${APP_VERSION}/$f.tgz"; }; \
+    echo "${APP_SHA512}  spark.tgz" | sha512sum -c -; \
+    tar -xzf spark.tgz; mv "$f" /rootfs/opt/spark; \
+    cp /rootfs/opt/spark/kubernetes/dockerfiles/spark/entrypoint.sh /rootfs/opt/spark/kubernetes/dockerfiles/spark/decom.sh /rootfs/opt/; \
+    chmod 0755 /rootfs/opt/entrypoint.sh /rootfs/opt/decom.sh; \
+    mkdir -p /rootfs/opt/spark/work-dir; chgrp 0 /rootfs/opt/spark/work-dir; chmod 0775 /rootfs/opt/spark/work-dir; \
+    rm -rf /rootfs/opt/spark/kubernetes/tests; \
+    ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=4.3.0
+ARG REVISION=2
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="spark" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Apache Spark ${APP_VERSION} on Red Hat's hardened OpenJDK 21" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="spark" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Apache Spark ${APP_VERSION} for Kubernetes and OpenShift" \
+      description="Apache Spark ${APP_VERSION} (Hadoop 3) with PySpark on Red Hat Hardened Images OpenJDK 21. No package manager, runs as any UID." \
+      io.k8s.display-name="Apache Spark ${APP_VERSION}" \
+      io.openshift.tags="spark,apache,big-data"
+ENV SPARK_HOME=/opt/spark PYSPARK_PYTHON=python3 JAVA_HOME=/usr/lib/jvm/java-21-openjdk \
+    PATH=/opt/spark/bin:/usr/local/bin:/usr/bin HOME=/tmp LANG=C.UTF-8 TZ=UTC
+WORKDIR /opt/spark/work-dir
+USER 65532
+ENTRYPOINT ["/opt/entrypoint.sh"]

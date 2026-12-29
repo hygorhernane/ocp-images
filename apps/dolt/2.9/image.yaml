@@ -1,0 +1,9 @@
+name: dolt
+version: "2.9.1"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.dolthub.com
+license: Apache-2.0
+sha256_amd64: 1fec77161092096c88d5e8cc3be777316041c1c45bd9f12df974829cdd64fe73   # GitHub release asset digest
+sha256_arm64: 47e97a089555bc77241ebd03562b1617d529dc60d8b45dfe1f94fc69b0ec13ef

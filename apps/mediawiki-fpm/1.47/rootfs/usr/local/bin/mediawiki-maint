@@ -1,0 +1,9 @@
+#!/usr/bin/php
+<?php
+// MediaWiki maintenance scripts (`mediawiki-maint runJobs`, `mediawiki-maint createAndPromote`, ...).
+// For `update`, add --skip-external-dependencies: the release ships its own vendor/ folder, which isn't a Composer
+// install, so the Composer check would fail.
+chdir('/var/www/html');
+pcntl_exec('/usr/bin/php', array_merge(['/var/www/html/maintenance/run.php'], array_slice($argv, 1)));
+fwrite(STDERR, "cannot run MediaWiki maintenance\n");
+exit(127);

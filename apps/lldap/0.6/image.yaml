@@ -1,0 +1,9 @@
+name: lldap
+version: "0.6.4"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/lldap/lldap
+license: GPL-3.0-only
+sha256_amd64: 6e670c299dfaa8f36ce8e07af39355bddd9ff826c1e433c2380d4bd6283b0290   # GitHub release asset digest
+sha256_arm64: 76a4ef8959f2d58ab2b35de0378700dd7bbdd64cb658ccda1025f6111a04d3f7

@@ -1,0 +1,9 @@
+name: kratos
+version: "26.2.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.ory.sh/kratos
+license: Apache-2.0
+sha256_amd64: a20d2d8614202700dc479e464ae7a264bad871728f9eae939f81fc0c3e7b1b28   # the project's own checksum list
+sha256_arm64: ca40d5d26e3c261d4a69036bcbbf2c6c4882334b267b21090b7f3929d96898dd

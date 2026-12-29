@@ -1,0 +1,8 @@
+name: node-red
+version: "5.0.12"
+revision: 1
+base: registry.access.redhat.com/hi/nodejs:24   # builder: 24-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://nodered.org
+license: Apache-2.0
+integrity: sha512-bz352KK5nJ3NcQ1XmWdk54vzpz8LfsNXSXEn2gRzkZ92wXAUBXZk7rF3I+Yuvo7JP8nL0fl2jx9M7B3fFhQLSA==

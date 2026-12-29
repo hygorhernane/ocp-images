@@ -1,0 +1,46 @@
+# Kroki 0.39.0: draws diagrams from text: PlantUML, C4, GraphViz, D2 and Structurizr.
+# The project's own release with PlantUML (its MIT edition) and D2, all SHA-256 pinned, and OpenJDK 21, GraphViz and
+# fonts from UBI 10: Red Hat's hardened images have no GraphViz that installs. No package manager; runs as any UID with a read-only root.
+FROM registry.access.redhat.com/ubi10/ubi:latest AS build
+ARG APP_VERSION=0.39.0
+ARG APP_SHA256=c179106fd7541f88adb02369d11f483a1dedea2c390745377d43e709c8301493
+ARG PLANTUML_VERSION=1.2026.10
+ARG PLANTUML_SHA256=30a66b81a16127fd3ec560992f31964fe9ae3f1233c614ef4558a4558a21489e
+ARG D2_VERSION=0.11.0
+ARG D2_SHA256_AMD64=ea30b3d25ff70632f54f57d53970c8e782d50ae5448f3328897feea1fc280460
+ARG D2_SHA256_ARM64=8720aed8dde8b69508fb6d4dd860db1788bf22732cd2e08c127c1e7cdff59d8e
+ARG TARGETARCH=amd64
+COPY rootfs/ /rootfs/
+RUN set -eux; dnf -y install --installroot /rootfs --releasever 10 --nodocs --setopt=install_weak_deps=0 --setopt=reposdir=/etc/yum.repos.d \
+      glibc-minimal-langpack coreutils-single bash ca-certificates java-21-openjdk-headless graphviz fontconfig google-noto-sans-vf-fonts dejavu-sans-fonts; \
+    dnf --installroot /rootfs clean all; rm -rf /rootfs/var/cache/* /rootfs/var/log/dnf* /rootfs/var/lib/dnf /rootfs/usr/share/doc /rootfs/usr/share/man; \
+    chroot /rootfs dot -c; echo 'digraph { a -> b }' | chroot /rootfs dot -Tsvg | grep -q '<svg'; \
+    mkdir -p /rootfs/opt/kroki; curl -fsSL -o /rootfs/opt/kroki/kroki.jar "https://github.com/yuzutech/kroki/releases/download/v${APP_VERSION}/kroki-standalone-server-v${APP_VERSION}.jar"; \
+    echo "$APP_SHA256  /rootfs/opt/kroki/kroki.jar" | sha256sum -c -; \
+    curl -fsSL -o /rootfs/opt/kroki/plantuml.jar "https://github.com/plantuml/plantuml/releases/download/v${PLANTUML_VERSION}/plantuml-mit-${PLANTUML_VERSION}.jar"; \
+    echo "$PLANTUML_SHA256  /rootfs/opt/kroki/plantuml.jar" | sha256sum -c -; \
+    case "$TARGETARCH" in amd64) sum=$D2_SHA256_AMD64;; arm64) sum=$D2_SHA256_ARM64;; *) exit 1;; esac; \
+    curl -fsSL -o /tmp/d2.tgz "https://github.com/d2lang/d2/releases/download/v${D2_VERSION}/d2-v${D2_VERSION}-linux-${TARGETARCH}.tar.gz"; echo "$sum  /tmp/d2.tgz" | sha256sum -c -; \
+    mkdir /tmp/d2; tar -xzf /tmp/d2.tgz -C /tmp/d2; install -m 0755 "$(find /tmp/d2 -type f -name d2 -path '*bin*')" /rootfs/usr/local/bin/d2; \
+    chmod 0644 /rootfs/opt/kroki/*.jar; chmod 0755 /rootfs/usr/local/bin/plantuml
+
+FROM scratch
+ARG APP_VERSION=0.39.0
+ARG REVISION=1
+COPY --from=build /rootfs/ /
+LABEL org.opencontainers.image.title="kroki" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Kroki ${APP_VERSION} on UBI 10 with OpenJDK 21 and GraphViz, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="kroki" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Kroki ${APP_VERSION}, draws diagrams from text" \
+      description="Kroki on UBI 10 with OpenJDK 21 and GraphViz. No package manager, runs as any UID." \
+      io.k8s.display-name="Kroki ${APP_VERSION}" \
+      io.openshift.tags="kroki,diagrams,documentation" \
+      io.openshift.expose-services="8000:http"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC XDG_CACHE_HOME=/tmp/cache KROKI_SAFE_MODE=secure KROKI_PLANTUML_BIN_PATH=/usr/local/bin/plantuml KROKI_D2_BIN_PATH=/usr/local/bin/d2 KROKI_DOT_BIN_PATH=/usr/bin/dot
+EXPOSE 8000
+USER 1001
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-Djava.awt.headless=true", "-jar", "/opt/kroki/kroki.jar"]

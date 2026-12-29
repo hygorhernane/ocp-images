@@ -1,0 +1,41 @@
+#!/usr/bin/php
+<?php
+// Runs Piwigo's own installer once: tables, settings on the volume, administrator.
+umask(0002);
+function env(string $k, ?string $default = null): string {
+    $v = getenv($k);
+    if ($v !== false && $v !== '') { return $v; }
+    if ($default === null) { fwrite(STDERR, "$k is required\n"); exit(2); }
+    return $default;
+}
+// Run one of the app's own commands (no shell in the image) and return what it printed.
+function run(array $cmd, string $cwd, bool $check = true): string {
+    $p = proc_open($cmd, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => STDERR], $pipes, $cwd);
+    $out = stream_get_contents($pipes[1]); $rc = proc_close($p);
+    if ($check && $rc !== 0) { fwrite(STDERR, substr(trim(strip_tags($out)), -3000) . "\nfailed: " . basename($cmd[1] ?? $cmd[0]) . " (exit $rc)\n"); exit(1); }
+    return $out;
+}
+foreach (glob('/usr/share/piwigo/*') as $s) { $d = '/var/piwigo/' . basename($s); if (!is_dir($d)) { passthru_copy($s, $d); } }
+function passthru_copy(string $s, string $d): void {
+    mkdir($d, 0775, true);
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($s, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST) as $f) {
+        $to = $d . '/' . substr($f->getPathname(), strlen($s) + 1);
+        $f->isDir() ? mkdir($to, 0775) : copy($f->getPathname(), $to);
+    }
+}
+$file = '/var/piwigo/local/config/database.inc.php';
+if (is_file($file)) { echo "already installed (after a new version, open /upgrade.php)\n"; exit(0); }
+$_SERVER += ['REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'localhost', 'SERVER_NAME' => 'localhost', 'REQUEST_URI' => '/install.php', 'QUERY_STRING' => '', 'HTTP_USER_AGENT' => 'setup'];
+$_SERVER['SCRIPT_NAME'] = $_SERVER['PHP_SELF'] = '/install.php'; $_SERVER['SCRIPT_FILENAME'] = '/var/www/html/install.php'; $_SERVER['REQUEST_METHOD'] = 'POST';
+$_GET['language'] = env('SITE_LANGUAGE', 'en_UK');
+$_POST = ['install' => '1', 'language' => $_GET['language'], 'prefix' => 'piwigo_', 'dbhost' => env('DB_HOST'), 'dbuser' => env('DB_USERNAME'), 'dbpasswd' => env('DB_PASSWORD'), 'dbname' => env('DB_NAME'),
+          'admin_name' => env('ADMIN_NAME', 'admin'), 'admin_pass1' => env('ADMIN_PASSWORD'), 'admin_pass2' => env('ADMIN_PASSWORD'), 'admin_mail' => env('ADMIN_EMAIL')];
+$_REQUEST = $_GET + $_POST;
+register_shutdown_function(function () use ($file) {
+    $out = ''; while (ob_get_level()) { $out = ob_get_clean() . $out; }
+    if (is_file($file)) { chmod($file, 0660); echo "installed\n"; return; }
+    preg_match_all('#<(?:li|p)[^>]*>(.*?)</(?:li|p)>#s', $out, $m);
+    fwrite(STDERR, "Piwigo was not installed: " . substr(trim(strip_tags(implode(' | ', $m[1]) ?: $out)), 0, 1500) . "\n"); exit(1);
+});
+chdir('/var/www/html'); ob_start();
+include '/var/www/html/install.php';

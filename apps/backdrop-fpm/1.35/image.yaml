@@ -1,0 +1,8 @@
+name: backdrop-fpm
+version: "1.35.2"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://backdropcms.org
+license: GPL-2.0-or-later
+sha256: 399da7d6013b70e88fe5267b422d392dc8bed308dc6bd339e66b1c94931cf482   # release

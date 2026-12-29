@@ -1,0 +1,9 @@
+name: plone-frontend
+version: "19.9.0"
+revision: 1
+base: registry.access.redhat.com/hi/nodejs:24   # builder: 24-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/plone/volto
+license: MIT
+sha256: 1df254399a4d25ed83facaea2ce6ad98575876494b19250ddcb7808a9c637bf3   # source archive of the commit
+commit: c5098d5f23dfbb3325d541f367195aa7bc7b07b5                           # tag 19.9.0

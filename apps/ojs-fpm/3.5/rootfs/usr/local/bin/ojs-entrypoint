@@ -1,0 +1,67 @@
+#!/usr/bin/php
+<?php
+// Kubernetes adds <SERVICE>_PORT=tcp://<ip>:<port> for every Service in the namespace ("service links"). A Service
+// named like one of the settings (db -> DB_PORT) would override it, so drop exactly those variables: a tcp:// value
+// whose <NAME>_PORT_<port>_TCP partner Kubernetes sets with it.
+function oc_clean_env(): array {
+    $env = getenv();
+    foreach ($env as $k => $v) {
+        if (str_ends_with($k, '_PORT') && preg_match('#^(tcp|udp|sctp)://[0-9A-Fa-f.:\[\]]+:([0-9]+)$#', $v, $m)
+            && isset($env[$k . '_' . $m[2] . '_' . strtoupper($m[1])])) {
+            unset($env[$k]);
+        }
+    }
+    return $env;
+}
+umask(0002);   // new files and folders group-writable: OpenShift runs us as a random UID in group 0
+// Copy the image's files to the data volume; existing files stay, unless $overwrite (files the app owns, not the user).
+function seed(string $src, string $dst, bool $overwrite = false): void {
+    if (!is_dir($dst)) { mkdir($dst, 0775, true); }
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($src, FilesystemIterator::SKIP_DOTS),
+                                        RecursiveIteratorIterator::SELF_FIRST);
+    foreach ($it as $f) {
+        $to = $dst . '/' . substr($f->getPathname(), strlen($src) + 1);
+        if ($f->isDir()) { if (!is_dir($to)) { mkdir($to, 0775, true); } }
+        elseif (!file_exists($to) || ($overwrite && md5_file($to) !== md5_file($f->getPathname()))) {
+            copy($f->getPathname(), "$to.new-" . getmypid()) && rename("$to.new-" . getmypid(), $to);   // whole files only, also with several pods
+        }
+    }
+}
+// Settings: the installer writes config.inc.php on the volume; the variables below win over it at every start.
+seed('/usr/share/ojs/public', '/var/ojs/public');
+foreach (['files', 'cache/_db', 'cache/t_cache', 'cache/t_compile', 'cache/t_config'] as $d) { if (!is_dir("/var/ojs/$d")) { mkdir("/var/ojs/$d", 0775, true); } }
+$conf = '/var/ojs/config.inc.php';
+$old = $text = file_get_contents(is_file($conf) ? $conf : '/usr/share/ojs/config.inc.php');
+$set = ['OJS_BASE_URL' => ['general', 'base_url'], 'OJS_APP_KEY' => ['general', 'app_key'], 'OJS_TIME_ZONE' => ['general', 'time_zone'],
+        'OJS_ALLOWED_HOSTS' => ['general', 'allowed_hosts'], 'OJS_TRUST_X_FORWARDED_FOR' => ['general', 'trust_x_forwarded_for'],
+        'OJS_DB_DRIVER' => ['database', 'driver'], 'OJS_DB_HOST' => ['database', 'host'], 'OJS_DB_PORT' => ['database', 'port'],
+        'OJS_DB_USERNAME' => ['database', 'username'], 'OJS_DB_PASSWORD' => ['database', 'password'], 'OJS_DB_NAME' => ['database', 'name'],
+        'OJS_MAIL_DRIVER' => ['email', 'default'], 'OJS_SMTP_SERVER' => ['email', 'smtp_server'], 'OJS_SMTP_PORT' => ['email', 'smtp_port'],
+        'OJS_SMTP_AUTH' => ['email', 'smtp_auth'], 'OJS_SMTP_USERNAME' => ['email', 'smtp_username'], 'OJS_SMTP_PASSWORD' => ['email', 'smtp_password'],
+        'OJS_JOB_RUNNER' => ['queues', 'job_runner'], 'OJS_TASK_RUNNER' => ['schedule', 'task_runner']];
+// The installer on the command line leaves allowed_hosts = [""], which refuses every visitor: use the host of the public address
+if (getenv('OJS_ALLOWED_HOSTS') === false && ($h = parse_url((string) getenv('OJS_BASE_URL'), PHP_URL_HOST))) { putenv('OJS_ALLOWED_HOSTS=["' . $h . '"]'); }
+foreach ($set as $var => [$section, $key]) {
+    $v = getenv($var);
+    if ($v === false) { continue; }
+    $line = "$key = " . (preg_match('/^(On|Off|\d+)$/', $v) ? $v : '"' . addcslashes($v, '"\\') . '"');
+    $text = preg_replace_callback('/^\[' . $section . '\]\R.*?(?=^\[|\z)/ms', function ($m) use ($key, $line) {
+        foreach (['/^' . $key . ' *=.*$/m', '/^; ?' . $key . ' *=.*$/m'] as $p) {   // the line itself, else the example that is commented out
+            $new = preg_replace_callback($p, fn() => $line, $m[0], 1, $n);
+            if ($n) { return $new; }
+        }
+        return rtrim($m[0]) . "\n$line\n\n";
+    }, $text, 1);
+}
+if ($text !== $old || !is_file($conf)) { file_put_contents("$conf.new", $text); rename("$conf.new", $conf); }
+// Replace this process with the command (no shell in the image).
+$cmd = array_slice($argv, 1);
+$bin = $cmd[0] ?? '';
+if ($bin !== '' && $bin[0] !== '/') {
+    foreach (explode(':', getenv('PATH') ?: '/usr/local/bin:/usr/bin:/usr/sbin') as $dir) {
+        if (is_executable("$dir/$bin")) { $bin = "$dir/$bin"; break; }
+    }
+}
+pcntl_exec($bin, array_slice($cmd, 1), oc_clean_env());
+fwrite(STDERR, 'cannot run: ' . ($cmd[0] ?? '(none)') . "\n");
+exit(127);

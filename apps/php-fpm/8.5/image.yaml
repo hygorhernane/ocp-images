@@ -1,0 +1,7 @@
+name: php-fpm
+version: "8.5.14"
+revision: 3
+base: quay.io/hygorhernane/php:8.5.14   # our php image (apps/php/8.5); php-fpm package from Red Hat's 8.5.14-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.php.net
+license: PHP-3.01

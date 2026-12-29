@@ -1,0 +1,9 @@
+name: uptime-kuma
+version: "2.5.13"
+revision: 2
+base: registry.access.redhat.com/hi/nodejs:24   # Red Hat Hardened Images; builder: 24-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://uptime.kuma.pet
+license: MIT
+commit: 949f45d0deb5a2d16631e8b4cf1c3e0ac25a8b05   # tag 2.5.13
+dist_sha256: 1b31b32c0973ddab317f1cad577bc4a24f5de836b325c1679cfdedb84ef1bc55   # release dist.tar.gz digest

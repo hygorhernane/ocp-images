@@ -1,0 +1,43 @@
+# statsd_exporter 0.31.0: turns StatsD metrics into Prometheus metrics.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; keeps nothing on disk.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=0.31.0
+ARG SHA256_AMD64=5ecc9ef3f2ff3b0dc6e4b7f67a147b414ab2c296c5ec60f91424979b45e9a614
+ARG SHA256_ARM64=2a0b0028a6da4d051b612a8f8ac5ebe0eca89854dc6f77e0238cbb3c5d3b1301
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/statsd-exporter; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/prometheus/statsd_exporter/releases/download/v${APP_VERSION}/statsd_exporter-${APP_VERSION}.linux-amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/prometheus/statsd_exporter/releases/download/v${APP_VERSION}/statsd_exporter-${APP_VERSION}.linux-arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/statsd_exporter-${APP_VERSION}.linux-${TARGETARCH}/statsd_exporter" /rootfs/usr/local/bin/statsd_exporter; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/statsd-exporter/ \;
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=0.31.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="statsd-exporter" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="statsd_exporter ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="statsd-exporter" version="${APP_VERSION}" release="${REVISION}" \
+      summary="statsd_exporter ${APP_VERSION}, turns StatsD metrics into Prometheus metrics" \
+      description="The statsd_exporter release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="statsd_exporter ${APP_VERSION}" \
+      io.openshift.tags="statsd,prometheus,exporter" \
+      io.openshift.expose-services="9102:metrics,9125:statsd"
+ENV HOME=/tmp TZ=UTC
+EXPOSE 9102 9125
+USER 65532
+ENTRYPOINT ["/usr/local/bin/statsd_exporter"]

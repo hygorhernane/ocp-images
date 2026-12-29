@@ -1,0 +1,8 @@
+name: dependency-track
+version: "5.2.3"
+revision: 1
+base: registry.access.redhat.com/hi/openjdk:25-runtime   # builder: openjdk:25-runtime-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://dependencytrack.org
+license: Apache-2.0
+sha256: fdd5ff6fc43552cb38bd4bf9ee716e2fccf4cdac87cd4fdb9404b6dc61cb10e0

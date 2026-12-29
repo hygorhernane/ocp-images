@@ -1,0 +1,46 @@
+# Trivy 0.77.0: vulnerability scanner, as a server or a command.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /var/lib/trivy.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=0.77.0
+ARG SHA256_AMD64=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+ARG SHA256_ARM64=fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/trivy; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/aquasecurity/trivy/releases/download/v${APP_VERSION}/trivy_${APP_VERSION}_Linux-64bit.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/aquasecurity/trivy/releases/download/v${APP_VERSION}/trivy_${APP_VERSION}_Linux-ARM64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/trivy" /rootfs/usr/local/bin/trivy; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/trivy/ \;; \
+    mkdir -p /rootfs/var/lib/trivy; chmod 0775 /rootfs/var/lib/trivy
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=0.77.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="trivy" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Trivy ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="trivy" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Trivy ${APP_VERSION}, vulnerability scanner, as a server or a command" \
+      description="The Trivy release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Trivy ${APP_VERSION}" \
+      io.openshift.tags="trivy,scanner,security" \
+      io.openshift.expose-services="4954:http"
+ENV TRIVY_CACHE_DIR=/var/lib/trivy TRIVY_DISABLE_VEX_NOTICE=true HOME=/tmp TZ=UTC
+VOLUME /var/lib/trivy
+EXPOSE 4954
+USER 65532
+ENTRYPOINT ["/usr/local/bin/trivy"]
+CMD ["server", "--listen=0.0.0.0:4954"]

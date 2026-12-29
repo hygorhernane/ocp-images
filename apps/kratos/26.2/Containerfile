@@ -1,0 +1,44 @@
+# Ory Kratos 26.2.0: accounts and sign-in for your own apps.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; keeps nothing on disk.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip xz unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=26.2.0
+ARG SHA256_AMD64=a20d2d8614202700dc479e464ae7a264bad871728f9eae939f81fc0c3e7b1b28
+ARG SHA256_ARM64=ca40d5d26e3c261d4a69036bcbbf2c6c4882334b267b21090b7f3929d96898dd
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/kratos; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/ory/kratos/releases/download/v${APP_VERSION}/kratos_${APP_VERSION}-linux_64bit.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/ory/kratos/releases/download/v${APP_VERSION}/kratos_${APP_VERSION}-linux_arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/kratos" /rootfs/usr/local/bin/kratos; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/kratos/ \;
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=26.2.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="kratos" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Ory Kratos ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="kratos" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Ory Kratos ${APP_VERSION}, accounts and sign-in for your own apps" \
+      description="The Ory Kratos release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Ory Kratos ${APP_VERSION}" \
+      io.openshift.tags="kratos,identity,accounts" \
+      io.openshift.expose-services="4433:public,4434:admin"
+ENV SQA_OPT_OUT=true HOME=/tmp TZ=UTC
+EXPOSE 4433 4434
+USER 65532
+ENTRYPOINT ["/usr/local/bin/kratos"]
+CMD ["serve", "--config", "/etc/kratos/kratos.yml"]

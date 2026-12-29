@@ -1,0 +1,57 @@
+# CKAN, the open data portal, on UBI 10 minimal with Python 3.12. CKAN's wheel from PyPI (SHA-256 pinned) with the
+# exact dependency versions of its release (requirements.txt from the release tag, commit checked); the installed
+# set is kept in /opt/ckan/requirements.lock. Served by uWSGI on port 5000. Uploads go to /var/lib/ckan (a volume).
+# CKAN's Solr schema is in /opt/ckan/solr/schema.xml, for the solr image (SOLR_CORE_SCHEMA). Any UID, read-only root.
+ARG BASE_IMAGE=registry.access.redhat.com/ubi10/ubi-minimal:latest
+FROM registry.access.redhat.com/ubi10/ubi:latest AS build
+ARG APP_VERSION
+ARG APP_SHA256
+ARG CKAN_COMMIT=bc0627bdf827f9dcf445cdcf2be36a5e2b08ac8c
+ARG UWSGI_VERSION=2.0.31
+ARG UWSGI_SHA256=e8f8b350ccc106ff93a65247b9136f529c14bf96b936ac5b264c6ff9d0c76257
+RUN dnf -y install --nodocs python3 python3-devel gcc libpq-devel file-libs && dnf clean all
+RUN set -eu; test -n "${APP_SHA256}"; base="https://raw.githubusercontent.com/ckan/ckan/${CKAN_COMMIT}"; \
+    python3 -m venv /opt/ckan; P=/opt/ckan/bin/pip; $P install -q --no-cache-dir --upgrade pip; \
+    curl -fsSL -o /tmp/requirements.txt "$base/requirements.txt"; \
+    mkdir -p /opt/ckan/solr; curl -fsSL -o /opt/ckan/solr/schema.xml "$base/ckan/config/solr/schema.xml"; \
+    $P install -q --no-cache-dir -r /tmp/requirements.txt; \
+    whl="ckan-${APP_VERSION}-py3-none-any.whl"; curl -fsSL -o "/tmp/$whl" \
+      "https://files.pythonhosted.org/packages/py3/c/ckan/$whl"; echo "${APP_SHA256}  /tmp/$whl" | sha256sum -c -; \
+    $P install -q --no-cache-dir --no-deps "/tmp/$whl"; \
+    curl -fsSL -o /tmp/uwsgi.tgz "https://files.pythonhosted.org/packages/source/u/uwsgi/uwsgi-${UWSGI_VERSION}.tar.gz"; \
+    echo "${UWSGI_SHA256}  /tmp/uwsgi.tgz" | sha256sum -c -; $P install -q --no-cache-dir /tmp/uwsgi.tgz; \
+    $P freeze --all > /opt/ckan/requirements.lock; \
+    /opt/ckan/bin/ckan generate config /opt/ckan/ckan.ini.dist >/dev/null; \
+    /opt/ckan/bin/python -m compileall -q /opt/ckan/lib >/dev/null || true; \
+    chmod -R u=rwX,g=rX,o=rX /opt/ckan
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=2
+RUN microdnf -y install --nodocs --setopt=install_weak_deps=0 python3 libpq file-libs shadow-utils \
+ && microdnf clean all && rm -rf /var/cache/* /var/log/dnf*
+COPY --from=build /opt/ckan /opt/ckan
+COPY rootfs/ /
+RUN set -eu; chmod 0755 /usr/local/bin/ckan-entrypoint; install -d -m 2775 -o 1001 -g 0 /var/lib/ckan
+LABEL org.opencontainers.image.title="ckan" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="CKAN ${APP_VERSION} open data portal" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="ckan" version="${APP_VERSION}" release="${REVISION}" \
+      summary="CKAN ${APP_VERSION}" \
+      description="CKAN ${APP_VERSION}, open data portal, on UBI 10 minimal (Python 3.12, uWSGI). Configured by environment variables. Any UID, read-only root." \
+      io.k8s.display-name="CKAN ${APP_VERSION}" \
+      io.openshift.expose-services="5000:http" \
+      io.openshift.tags="ckan,open-data,catalog,python"
+USER 1001
+ENV PATH=/opt/ckan/bin:$PATH CKAN_INI=/tmp/ckan/ckan.ini CKAN_STORAGE_PATH=/var/lib/ckan HOME=/tmp LANG=C.UTF-8 \
+    PYTHONDONTWRITEBYTECODE=1
+VOLUME /var/lib/ckan
+EXPOSE 5000
+# --lazy-apps: every process opens its own database connections; shared ones mix up the answers.
+ENTRYPOINT ["/usr/local/bin/ckan-entrypoint"]
+CMD ["uwsgi", "--http-socket", ":5000", "--wsgi-file", "/opt/ckan/wsgi.py", "--master", "--processes", "2", \
+     "--threads", "2", "--lazy-apps", "--need-app", "--die-on-term", "--vacuum", "--harakiri", "120", "--buffer-size", "32768", \
+     "--strict", "--disable-logging"]

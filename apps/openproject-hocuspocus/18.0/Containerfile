@@ -1,0 +1,38 @@
+# OpenProject's collaborative editing server (Hocuspocus/Yjs, for OpenProject Documents) on Red Hat's Node.js 24
+# minimal image (UBI 10). Source is the extension inside the OpenProject release tag (checked against its commit);
+# npm packages come from its lockfile. Port 1234 (websocket; HTTP GET / answers for probes). Use the same version
+# as OpenProject. Any UID, read-only root.
+ARG BASE_IMAGE=registry.access.redhat.com/ubi10/nodejs-24-minimal:latest
+
+FROM registry.access.redhat.com/ubi10/nodejs-24:latest AS build
+ARG APP_VERSION
+ARG APP_COMMIT=9d1ffe483b2ed987d8b24d869cf4a0691314d3e8
+USER 0
+RUN set -eux; git clone --depth 1 --branch "v${APP_VERSION}" --filter=blob:none --sparse https://github.com/opf/openproject.git /src; \
+    test "$(git -C /src rev-parse HEAD)" = "${APP_COMMIT}"; git -C /src sparse-checkout set extensions/op-blocknote-hocuspocus; \
+    mkdir /app; cd /src/extensions/op-blocknote-hocuspocus; cp -a package.json package-lock.json .npmrc src /app/; \
+    cd /app; npm ci --omit=dev; npm cache clean --force; rm -rf /src; chmod -R u=rwX,g=rX,o=rX /app
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=2
+USER 0
+COPY --from=build /app /opt/hocuspocus
+COPY --chmod=0755 entrypoint.sh /usr/local/bin/hocuspocus-entrypoint
+LABEL org.opencontainers.image.title="openproject-hocuspocus" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="OpenProject ${APP_VERSION} collaborative editing server (Hocuspocus) on Node.js 24, UBI 10" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="GPL-3.0-only" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="openproject-hocuspocus" version="${APP_VERSION}" release="${REVISION}" \
+      summary="OpenProject Hocuspocus ${APP_VERSION}" \
+      description="Real-time collaborative editing server for OpenProject ${APP_VERSION} documents (Hocuspocus, Yjs) on Red Hat Node.js 24 (UBI 10). Any UID." \
+      io.k8s.display-name="OpenProject Hocuspocus ${APP_VERSION}" \
+      io.openshift.expose-services="1234:websocket" \
+      io.openshift.tags="openproject,hocuspocus,yjs,collaboration,nodejs"
+ENV NODE_ENV=production HOME=/tmp
+WORKDIR /opt/hocuspocus
+USER 1001
+EXPOSE 1234
+ENTRYPOINT ["/usr/local/bin/hocuspocus-entrypoint"]

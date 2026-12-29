@@ -1,0 +1,8 @@
+name: opentripplanner
+version: "2.10.0"
+revision: 1
+base: registry.access.redhat.com/hi/openjdk:25-runtime   # builder: openjdk:25-runtime-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.opentripplanner.org
+license: LGPL-3.0-or-later
+sha256: 8acd28081f859cfbb4a18a7979789fc02d472f229ce656167f3da5971eea7990

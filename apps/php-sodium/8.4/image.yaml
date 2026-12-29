@@ -1,0 +1,7 @@
+name: php-sodium
+version: "8.4"
+revision: 2
+base: registry.access.redhat.com/ubi10/ubi:latest   # builder stage; the final image is FROM scratch
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.php.net
+license: PHP-3.01

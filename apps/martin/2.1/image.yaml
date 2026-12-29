@@ -1,0 +1,9 @@
+name: martin
+version: "2.1.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://martin.maplibre.org
+license: MIT OR Apache-2.0
+sha256_amd64: 01e355897713b97436481435efdc24cbfec8fab79d78a6efa605eea1b36069d1   # GitHub release asset digest
+sha256_arm64: 87e96a57b3bd37b8d0fadf77e70094bd88f67dbd97f996a5494679b188f02517

@@ -1,0 +1,53 @@
+# OpenSearch 3.10.1: search and analytics engine, with its security, k-NN and SQL plugins.
+# The project's own release (SHA-512 pinned) on Red Hat's hardened OpenJDK 25. Adds only the small tools its start
+# scripts need. No package manager. Runs as any UID with a read-only root; data in /usr/share/opensearch/data.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:25-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:25-runtime-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=3.10.1
+ARG APP_SHA512=5c56533fe5db0cce19655177c752094b85bca90e24ee946a7394bd5b627efc2858d70003677e93e414e16187c9fcf2ced065fc4002570e62f1aee0938913a568
+ARG TARGETARCH=amd64
+ARG OSARCH=x64
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      bash coreutils findutils grep sed gawk hostname procps-ng openssl libgomp zlib; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf* /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://artifacts.opensearch.org/releases/bundle/opensearch/${APP_VERSION}/opensearch-${APP_VERSION}-linux-${OSARCH}.tar.gz"; echo "$APP_SHA512  app.dl" | sha512sum -c -; \
+    mkdir app; tar -xzf app.dl -C app --strip-components=1; rm -rf app/jdk app/data app/logs app/opensearch-tar-install.sh; ln -s /tmp/opensearch-logs app/logs; mkdir -p /rootfs/usr/share; mv app /rootfs/usr/share/opensearch; \
+    chmod -R a+rX,go-w /rootfs/usr/share/opensearch; \
+    mkdir -p /rootfs/usr/share/opensearch/data; chgrp 0 /rootfs/usr/share/opensearch/data; chmod 0775 /rootfs/usr/share/opensearch/data
+COPY rootfs/ /rootfs/
+RUN chmod 0755 /rootfs/usr/local/bin/opensearch-entrypoint
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=3.10.1
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="opensearch" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="OpenSearch ${APP_VERSION} on Red Hat's hardened OpenJDK 25, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="opensearch" version="${APP_VERSION}" release="${REVISION}" \
+      summary="OpenSearch ${APP_VERSION}, search and analytics engine, with its security, k-NN and SQL plugins" \
+      description="OpenSearch on Red Hat's hardened OpenJDK 25. No package manager, runs as any UID." \
+      io.k8s.display-name="OpenSearch ${APP_VERSION}" \
+      io.openshift.tags="opensearch,search,logs" \
+      io.openshift.expose-services="9200:https,9300:transport,9600:performance-analyzer"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC JAVA_HOME=/usr/lib/jvm/java-25-openjdk PATH=/usr/share/opensearch/bin:/usr/local/bin:/usr/bin OPENSEARCH_JAVA_HOME=/usr/lib/jvm/java-25-openjdk OPENSEARCH_HOME=/usr/share/opensearch OPENSEARCH_TMPDIR=/tmp
+WORKDIR /usr/share/opensearch
+VOLUME /usr/share/opensearch/data
+EXPOSE 9200 9300 9600
+USER 65532
+ENTRYPOINT ["/usr/local/bin/opensearch-entrypoint"]
+CMD ["opensearch"]

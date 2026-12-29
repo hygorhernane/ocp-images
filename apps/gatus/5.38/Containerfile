@@ -1,0 +1,46 @@
+# Gatus 5.38.0: status page that checks your services.
+# Built from the project's source (it publishes no programs), with Go's checksum database checking every module, on Red Hat's
+# empty hardened base (hi/static). No shell, no package manager. Runs as any UID with a read-only root; data in /data.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS build
+ARG TARGETARCH=amd64
+ARG GO_VERSION=1.27.5
+ARG APP_VERSION=5.38.0
+ARG APP_COMMIT=d255d0cd4d69ce818574cfdb3a7e82407e6559d7
+ARG APP_SHA256=b0a5cd58784cf582410310269c8afe5695fbe33102aea8e7c9222a0ec9c3c692
+RUN microdnf -y install --nodocs tar gzip && microdnf clean all
+RUN set -eu; case "$TARGETARCH" in \
+      amd64) sum=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;; \
+      arm64) sum=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o /tmp/go.tgz "https://go.dev/dl/go${GO_VERSION}.linux-${TARGETARCH}.tar.gz"; \
+    echo "$sum  /tmp/go.tgz" | sha256sum -c -; tar -C /usr/local -xzf /tmp/go.tgz; rm /tmp/go.tgz
+ENV PATH=/usr/local/go/bin:/usr/bin GOTOOLCHAIN=local CGO_ENABLED=0
+RUN set -eux; mkdir -p /src /rootfs/usr/local/bin /rootfs/usr/share/licenses/gatus /rootfs/data; cd /src; \
+    curl -fsSL -o /tmp/app.tgz "https://github.com/TwiN/gatus/archive/${APP_COMMIT}.tar.gz"; \
+    echo "${APP_SHA256}  /tmp/app.tgz" | sha256sum -c -; tar -xzf /tmp/app.tgz --strip-components=1; \
+    go build -trimpath -ldflags="-s -w" -o /rootfs/usr/local/bin/gatus .; \
+    cp LICENSE /rootfs/usr/share/licenses/gatus/; chmod 0775 /rootfs/data
+COPY rootfs/ /rootfs/
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=5.38.0
+ARG REVISION=1
+COPY --from=build /rootfs/ /
+LABEL org.opencontainers.image.title="gatus" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Gatus ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="gatus" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Gatus ${APP_VERSION}, status page that checks your services" \
+      description="Gatus, built from source, on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Gatus ${APP_VERSION}" \
+      io.openshift.tags="gatus,status,monitoring" \
+      io.openshift.expose-services="8080:http"
+ENV HOME=/tmp TZ=UTC GATUS_CONFIG_PATH=/etc/gatus/config.yaml PORT=8080
+VOLUME /data
+EXPOSE 8080
+USER 65532
+ENTRYPOINT ["/usr/local/bin/gatus"]

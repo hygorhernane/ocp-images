@@ -1,0 +1,39 @@
+# OpenSearch Dashboards 3.10.0: web page for OpenSearch.
+# The project's own release (SHA-512 pinned) on Red Hat's hardened Node.js 22. No shell, no package manager. Runs
+# as any UID with a read-only root.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/nodejs:22
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/nodejs:22-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=3.10.0
+ARG APP_SHA512=da36596e6320979a2fce39018b4bb28adf8e43bcc5c112429b32b7ba54b2cb4fa0a5bf997a44bd52a709ba91989c226c5c0bb7181518cbf83d68904aae4b277c
+ARG OSARCH=x64
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://artifacts.opensearch.org/releases/bundle/opensearch-dashboards/${APP_VERSION}/opensearch-dashboards-${APP_VERSION}-linux-${OSARCH}.tar.gz"; echo "$APP_SHA512  app.dl" | sha512sum -c -; \
+    mkdir app; tar -xzf app.dl -C app --strip-components=1; rm -rf app/node app/data; ln -s /tmp/dashboards-data app/data; mkdir -p /rootfs/opt; mv app /rootfs/opt/opensearch-dashboards; \
+    rm -f /rootfs/opt/opensearch-dashboards/bin/*; chmod -R a+rX,go-w /rootfs/opt/opensearch-dashboards
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=3.10.0
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="opensearch-dashboards" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="OpenSearch Dashboards ${APP_VERSION} on Red Hat's hardened Node.js 22, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="opensearch-dashboards" version="${APP_VERSION}" release="${REVISION}" \
+      summary="OpenSearch Dashboards ${APP_VERSION}, web page for OpenSearch" \
+      description="OpenSearch Dashboards on Red Hat's hardened Node.js 22. No package manager, runs as any UID." \
+      io.k8s.display-name="OpenSearch Dashboards ${APP_VERSION}" \
+      io.openshift.tags="opensearch,dashboards,logs" \
+      io.openshift.expose-services="5601:http"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC NODE_ENV=production NODE_OPTIONS="--max-old-space-size=1024 --unhandled-rejections=warn"
+WORKDIR /opt/opensearch-dashboards
+EXPOSE 5601
+USER 65532
+ENTRYPOINT ["node", "/opt/opensearch-dashboards/src/cli/dist"]
+CMD ["--server.host=0.0.0.0", "--path.data=/tmp", "--opensearch.ssl.verificationMode=full"]

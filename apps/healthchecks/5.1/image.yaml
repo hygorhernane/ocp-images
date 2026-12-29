@@ -1,0 +1,8 @@
+name: healthchecks
+version: "5.1"
+revision: 1
+base: registry.access.redhat.com/hi/python:3.13   # builder: python:3.13-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://healthchecks.io
+license: BSD-3-Clause
+sha256: 368fe3abbaaa9d47b8505093667d7a9398c6395bc5fc10611b27721a86d97824

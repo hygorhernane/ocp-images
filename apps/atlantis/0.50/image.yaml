@@ -1,0 +1,8 @@
+name: atlantis
+version: "0.50.0"
+revision: 1
+base: registry.access.redhat.com/hi/git:latest   # builder: latest-builder; tofu from hi/opentofu:1.13
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.runatlantis.io
+license: Apache-2.0
+sha256: f07328d3be2c9704c566a8a02366427b4da3f57e0ef112daebf6829e6b636fe9   # amd64; arm64 in the Containerfile

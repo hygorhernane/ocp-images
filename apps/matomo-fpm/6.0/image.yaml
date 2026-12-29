@@ -1,0 +1,9 @@
+name: matomo-fpm
+version: "6.0.1"
+revision: 3
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://matomo.org/changelog/
+license: GPL-3.0-or-later
+sha256: 5c89eec480c3680174b718341342132f7471b00e1f8f7e23837cf9b1c7a6ab50   # after checking the release signature
+signing_key: "F529A27008477483777FC23D63BB30D0E5D2C749 (Matomo, keys/matomo-release.asc)"

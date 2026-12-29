@@ -1,0 +1,36 @@
+# Apicurio Registry 3.4.1: keeps OpenAPI, AsyncAPI, Avro and other schemas with their versions.
+# The project's own release (SHA-256 pinned) on Red Hat's hardened OpenJDK 21. No shell, no package manager. Runs
+# as any UID with a read-only root.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=3.4.1
+ARG APP_SHA256=a747e08076d78a9396c39d001b381bdd895bba0935ff419f9b566972d85bca73
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://github.com/Apicurio/apicurio-registry/releases/download/${APP_VERSION}/apicurio-registry-app-${APP_VERSION}-all.tar.gz"; echo "$APP_SHA256  app.dl" | sha256sum -c -; \
+    mkdir -p /rootfs/opt/apicurio-registry; tar -xzf app.dl -C /rootfs/opt/apicurio-registry; chmod -R a+rX,go-w /rootfs/opt/apicurio-registry
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=3.4.1
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="apicurio-registry" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Apicurio Registry ${APP_VERSION} on Red Hat's hardened OpenJDK 21, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="apicurio-registry" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Apicurio Registry ${APP_VERSION}, keeps OpenAPI, AsyncAPI, Avro and other schemas with their versions" \
+      description="Apicurio Registry on Red Hat's hardened OpenJDK 21. No package manager, runs as any UID." \
+      io.k8s.display-name="Apicurio Registry ${APP_VERSION}" \
+      io.openshift.tags="apicurio,schema-registry,api,kafka" \
+      io.openshift.expose-services="8080:http,9000:management"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC
+WORKDIR /opt/apicurio-registry
+EXPOSE 8080 9000
+USER 65532
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-Djava.util.logging.manager=org.jboss.logmanager.LogManager", "-jar", "/opt/apicurio-registry/quarkus-run.jar"]

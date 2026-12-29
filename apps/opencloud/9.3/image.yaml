@@ -1,0 +1,9 @@
+name: opencloud
+version: "9.3.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://opencloud.eu
+license: Apache-2.0
+sha256_amd64: b481d520b383e8fe2c1cac2cd0e2b08c65a1dddd1be857f89d33b75c70c7897c   # GitHub release asset digest
+sha256_arm64: 6583452e32e0e223ebb2595bb60da5e0f01edcc09f042bddcc40cbd77cfbd377

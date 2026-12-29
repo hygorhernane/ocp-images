@@ -1,0 +1,37 @@
+# Metabase 0.66.3: dashboards and questions over your databases.
+# The project's own release (SHA-256 pinned) on Red Hat's hardened OpenJDK 21. No shell, no package manager. Runs
+# as any UID with a read-only root; data in /data, /plugins.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime-builder
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=0.66.3
+ARG APP_SHA256=30a89693b06e9eccda8e2695027de03bcf4cdb3b75344b9b81ed15c4052c8bae
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://downloads.metabase.com/v${APP_VERSION}/metabase.jar"; echo "$APP_SHA256  app.dl" | sha256sum -c -; \
+    mkdir -p /rootfs/opt/metabase; install -m 0644 app.dl /rootfs/opt/metabase/metabase.jar; mkdir -p /rootfs/opt/metabase; \
+    mkdir -p /rootfs/data /rootfs/plugins; chgrp 0 /rootfs/data /rootfs/plugins; chmod 0775 /rootfs/data /rootfs/plugins
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=0.66.3
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="metabase" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Metabase ${APP_VERSION} on Red Hat's hardened OpenJDK 21, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="metabase" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Metabase ${APP_VERSION}, dashboards and questions over your databases" \
+      description="Metabase on Red Hat's hardened OpenJDK 21. No package manager, runs as any UID." \
+      io.k8s.display-name="Metabase ${APP_VERSION}" \
+      io.openshift.tags="metabase,bi,analytics" \
+      io.openshift.expose-services="3000:http"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC MB_DB_FILE=/data/metabase.db MB_PLUGINS_DIR=/plugins MB_ANON_TRACKING_ENABLED=false
+VOLUME /data /plugins
+EXPOSE 3000
+USER 65532
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "--add-opens", "java.base/java.nio=ALL-UNNAMED", "-jar", "/opt/metabase/metabase.jar"]

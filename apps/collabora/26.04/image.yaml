@@ -1,0 +1,8 @@
+name: collabora
+version: "26.04.7.1"       # Collabora Online Development Edition (CODE) 26.04.7.1, office core 26.04.7
+revision: 2
+base: registry.access.redhat.com/ubi10/ubi:latest
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.collaboraonline.com/code/
+license: MPL-2.0
+package: coolwsd-26.04.7.1-1, CODE-brand-26.04.7.1-1   # from https://www.collaboraoffice.com/repos/CollaboraOnline/CODE-rpm, RPMs signed by Collabora's release key 7EB1530818B7683284483B7BD8915E456E7C440E (keys/collabora-release.asc, sha256 4451cf7ad9f5492c8232b7c2594784debceff86b31598d122f6120a7d7ae1e87)

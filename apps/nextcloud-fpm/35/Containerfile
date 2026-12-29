@@ -1,0 +1,51 @@
+# Nextcloud on our hardened php-fpm 8.5 (Red Hat Hardened Images: no shell, no package manager). Serves FastCGI on port 9000; nginx sits in front (nginx-site.conf).
+# Code is read-only. Everything Nextcloud writes is under /var/nextcloud (a volume): config (NEXTCLOUD_CONFIG_DIR),
+# data, and apps installed from the app store. The container settings (apps paths, caches, proxy, Redis from
+# environment variables) are copied into the config folder at each start as container.config.php.
+#
+# The hardened base already has gmp, sockets, intl, gd, zip, APCu and Redis. Red Hat's hardened repository has no
+# ImageMagick, so the optional imagick module (extra preview types such as SVG and HEIC) is not included.
+ARG BASE_IMAGE=quay.io/hygorhernane/php-fpm:8.5.14
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG APP_VERSION
+ARG APP_SHA256
+RUN microdnf -y install tar bzip2 && microdnf clean all
+WORKDIR /src
+RUN set -eux; \
+    test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; exit 1; }; \
+    curl -fsSL -o nc.tar.bz2 "https://download.nextcloud.com/server/releases/nextcloud-${APP_VERSION}.tar.bz2"; \
+    echo "${APP_SHA256}  nc.tar.bz2" | sha256sum -c -; \
+    tar -xjf nc.tar.bz2; rm nc.tar.bz2; \
+    rm -rf nextcloud/config/*.php nextcloud/data; \
+    chmod -R u=rwX,g=rX,o=rX nextcloud; \
+    install -d -m 2775 /out/var/nextcloud
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=2
+COPY --from=fetch --chown=0:0 /src/nextcloud/ /var/www/html/
+COPY rootfs/ /
+# The base has no shell: the data folder is made in the fetch stage and copied in (group 0, group-writable).
+COPY --from=fetch --chown=65532:0 /out/var/ /var/
+USER 65532
+ENV NEXTCLOUD_CONFIG_DIR=/var/nextcloud/config \
+    HOME=/tmp
+LABEL org.opencontainers.image.title="nextcloud-fpm" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Nextcloud ${APP_VERSION} (PHP-FPM) for OpenShift and Kubernetes" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="nextcloud-fpm" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Nextcloud ${APP_VERSION}" \
+      description="Nextcloud ${APP_VERSION} on hardened PHP-FPM 8.5 with gmp, APCu and Redis (no shell, no package manager). Code read-only; config, data and store apps in /var/nextcloud." \
+      io.k8s.display-name="Nextcloud ${APP_VERSION} (PHP-FPM)" \
+      io.openshift.expose-services="9000:fastcgi" \
+      io.openshift.tags="nextcloud,files,collaboration,php"
+WORKDIR /var/www/html
+VOLUME /var/nextcloud
+EXPOSE 9000
+STOPSIGNAL SIGQUIT
+ENTRYPOINT ["/usr/local/bin/nextcloud-entrypoint"]
+CMD ["/usr/sbin/php-fpm", "--nodaemonize", "--fpm-config", "/etc/php-fpm.conf"]

@@ -1,0 +1,8 @@
+name: element-web
+version: "1.12.38"
+revision: 2
+base: quay.io/hygorhernane/nginx:1.26
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/element-hq/element-web
+license: AGPL-3.0-only OR GPL-3.0-only OR LicenseRef-Element-Commercial
+sha256: ecd24924da6c39a4d2bd73ec8855f710306435bb578705976fb8e8c8071e133c   # GitHub release asset digest

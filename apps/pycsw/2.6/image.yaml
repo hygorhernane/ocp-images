@@ -1,0 +1,8 @@
+name: pycsw
+version: "2.6.3"
+revision: 1
+base: registry.access.redhat.com/hi/python:3.13   # builder: python:3.13-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://pycsw.org
+license: MIT
+sha256: baa6632d6d34bd6eef9b8aff6a4d1f9375da7099dd5e8417c0cb35d2ea7b552d

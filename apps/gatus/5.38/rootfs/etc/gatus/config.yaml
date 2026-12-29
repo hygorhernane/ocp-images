@@ -1,0 +1,10 @@
+# Default configuration: Gatus checks itself. Mount your own file here.
+storage:
+  type: sqlite
+  path: /data/gatus.db
+endpoints:
+  - name: gatus
+    url: http://127.0.0.1:8080/health
+    interval: 30s
+    conditions:
+      - "[STATUS] == 200"

@@ -1,0 +1,43 @@
+# Verdaccio 7.2.1: private store for JavaScript packages, with copies of the public ones. On Red Hat's hardened
+# Node.js 24. The project's npm package (integrity pinned). No shell, no package manager; runs as any UID with a
+# read-only root.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/nodejs:24
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/nodejs:24-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=7.2.1
+ARG APP_INTEGRITY=sha512-dvgkkIKj2UYKazrUniQzXwamRR9Imgne25CBgJZjG3oyYqFv+JhrNTP0vlLeKAZXg+CBckF3xoBLIUeMg46nzw==
+USER 0
+RUN set -eux; mkdir -p /opt/verdaccio; cd /opt/verdaccio; \
+    test "$(npm view verdaccio@${APP_VERSION} dist.integrity)" = "$APP_INTEGRITY"; echo '{"private":true}' > package.json; \
+    npm install --omit=dev --no-audit --no-fund --save-exact "verdaccio@${APP_VERSION}"; grep -q "$APP_INTEGRITY" package-lock.json; \
+    chmod -R a+rX,go-w /opt/verdaccio
+COPY --from=runtime / /rootfs/
+COPY rootfs/ /rootfs-extra/
+RUN set -eux; rm -rf /rootfs/usr/lib/node_modules/npm /rootfs/usr/lib/node_modules_24/npm /rootfs/usr/bin/npm /rootfs/usr/bin/npx /rootfs/usr/bin/corepack; \
+    cp -a /opt/verdaccio /rootfs/opt/; cp -a /rootfs-extra/. /rootfs/; mkdir -p /rootfs/verdaccio/storage; chgrp 0 /rootfs/verdaccio/storage; chmod 0775 /rootfs/verdaccio/storage; true
+
+FROM scratch
+ARG APP_VERSION=7.2.1
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="verdaccio" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Verdaccio ${APP_VERSION} on Red Hat's hardened Node.js 24, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="verdaccio" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Verdaccio ${APP_VERSION}, private store for JavaScript packages, with copies of the public ones" \
+      description="Verdaccio on Red Hat's hardened Node.js 24. No package manager, runs as any UID." \
+      io.k8s.display-name="Verdaccio ${APP_VERSION}" \
+      io.openshift.tags="verdaccio,npm,registry,javascript" \
+      io.openshift.expose-services="4873:http"
+ENV NODE_ENV=production HOME=/tmp TZ=UTC VERDACCIO_STORAGE_PATH=/verdaccio/storage
+WORKDIR /tmp
+VOLUME /verdaccio/storage
+EXPOSE 4873
+USER 65532
+ENTRYPOINT ["node", "/opt/verdaccio/node_modules/verdaccio/bin/verdaccio", "--config", "/etc/verdaccio/config.yaml", "--listen", "http://0.0.0.0:4873"]

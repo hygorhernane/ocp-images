@@ -1,0 +1,9 @@
+name: telegraf
+version: "1.41.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.influxdata.com/time-series-platform/telegraf/
+license: MIT
+sha256_amd64: 8e10ad9f5e9fec08050bdefb435fb34618cc86fde6d0fabb0eae1ace3192ccdd   # the project's own checksum list
+sha256_arm64: c7cc404ac022246f6a1d02b697954013a902366296943237b828b286602e1b5c

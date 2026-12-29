@@ -1,0 +1,43 @@
+# baikal-fpm: Baïkal (calendars and address books for phones and computers (CalDAV, CardDAV)) on our hardened php-fpm
+# 8.5 (Red Hat Hardened Images: no shell, no package manager). Serves FastCGI on port 9000; the generic nginx image is
+# the web front (nginx-site.conf). The code is read-only; data in /var/baikal (a volume).
+ARG BASE_IMAGE=quay.io/hygorhernane/php-fpm:8.5.14
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG APP_VERSION
+ARG APP_SHA256
+RUN microdnf -y install tar gzip unzip findutils && microdnf clean all
+RUN set -eux; \
+    test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; exit 1; }; \
+    curl -fsSL -o /tmp/app.dl "https://github.com/sabre-io/Baikal/releases/download/${APP_VERSION}/baikal-${APP_VERSION}.zip"; echo "${APP_SHA256}  /tmp/app.dl" | sha256sum -c -; \
+    mkdir -p /src/app /out/usr/share/baikal /out/var; cd /src/app; \
+    unzip -q /tmp/app.dl; mv baikal/* .; rm -rf baikal config Specific; \
+    install -d -m 2775 /out/var/baikal; chmod -R u=rwX,g=rX,o=rX /src/app /out/usr/share/baikal
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=1
+COPY --from=fetch --chown=0:0 /src/app/ /var/www/html/
+COPY --from=fetch --chown=0:0 /out/usr/share/baikal/ /usr/share/baikal/
+COPY rootfs/ /
+# The base has no shell: the data folder is made in the build stage and copied in (group 0, group-writable).
+COPY --from=fetch --chown=65532:0 /out/var/ /var/
+USER 65532
+
+LABEL org.opencontainers.image.title="baikal-fpm" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Baïkal ${APP_VERSION} (PHP-FPM) for OpenShift and Kubernetes" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="GPL-3.0-only" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="baikal-fpm" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Baïkal ${APP_VERSION}, calendars and address books for phones and computers (CalDAV, CardDAV)" \
+      description="Baïkal ${APP_VERSION} on hardened PHP-FPM 8.5 (no shell, no package manager). Code read-only; data in /var/baikal." \
+      io.k8s.display-name="Baïkal ${APP_VERSION} (PHP-FPM)" \
+      io.openshift.expose-services="9000:fastcgi" \
+      io.openshift.tags="baikal,caldav,carddav,calendar,php"
+
+ENV BAIKAL_PATH_CONFIG=/var/baikal/config/ BAIKAL_PATH_SPECIFIC=/var/baikal/Specific/ DAV_AUTH=Basic
+VOLUME /var/baikal
+ENTRYPOINT ["/usr/local/bin/baikal-entrypoint"]
+CMD ["/usr/sbin/php-fpm", "--nodaemonize", "--fpm-config", "/etc/php-fpm.conf"]

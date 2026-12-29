@@ -1,0 +1,6 @@
+# Vector's own numbers on :9598/metrics. Mount your own file.
+data_dir: /var/lib/vector
+sources:
+  own: {type: internal_metrics}
+sinks:
+  metrics: {type: prometheus_exporter, inputs: [own], address: 0.0.0.0:9598}

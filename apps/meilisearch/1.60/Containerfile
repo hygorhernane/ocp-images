@@ -1,0 +1,45 @@
+# Meilisearch 1.60.2: search engine for apps and sites (community edition).
+# The project's own release program (checksum pinned per architecture) on Red Hat's minimal hardened base
+# (hi/core-runtime: glibc, certificates and time zones). No shell, no package manager. Runs as any UID with a
+# read-only root; data in /meili_data.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=1.60.2
+ARG SHA256_AMD64=81c44a22db2181fe85df5374ebf3869dc48fc2d04783fae3d170b25d1fab9f0d
+ARG SHA256_ARM64=4a0ee80921333870ec1fee190da86f365b6495a67f25c3842a04eca5569ec234
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/meilisearch; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/meilisearch/meilisearch/releases/download/v${APP_VERSION}/meilisearch-linux-amd64" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/meilisearch/meilisearch/releases/download/v${APP_VERSION}/meilisearch-linux-aarch64" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; mv app.dl app/meilisearch; \
+    install -m 0755 "app/meilisearch" /rootfs/usr/local/bin/meilisearch; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/meilisearch/ \;; \
+    mkdir -p /rootfs/meili_data; chmod 0775 /rootfs/meili_data
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=1.60.2
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="meilisearch" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Meilisearch ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="meilisearch" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Meilisearch ${APP_VERSION}, search engine for apps and sites (community edition)" \
+      description="The Meilisearch release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Meilisearch ${APP_VERSION}" \
+      io.openshift.tags="meilisearch,search" \
+      io.openshift.expose-services="7700:http"
+ENV MEILI_HTTP_ADDR=0.0.0.0:7700 MEILI_DB_PATH=/meili_data/data.ms MEILI_DUMP_DIR=/meili_data/dumps MEILI_SNAPSHOT_DIR=/meili_data/snapshots MEILI_ENV=production MEILI_NO_ANALYTICS=true HOME=/tmp TZ=UTC
+VOLUME /meili_data
+EXPOSE 7700
+USER 65532
+ENTRYPOINT ["/usr/local/bin/meilisearch"]

@@ -1,0 +1,9 @@
+name: jitsi-web
+version: "11653"          # Jitsi Meet stable release (stable/jitsi-meet_11653)
+revision: 2
+base: quay.io/hygorhernane/nginx:1.26
+platforms: [linux/amd64, linux/arm64]
+upstream: https://jitsi.org/meet
+license: Apache-2.0
+package: jitsi-meet-web_1.0.9754-1_all.deb        # from https://download.jitsi.org/stable, InRelease signed by Jitsi key FFD65A0DA2BEBDEB73D44C8BB4D2D216F1FD7806
+sha256: 9dc4378207581b1b786020addd85154f96056e46065973540b3e1f52053b1c11

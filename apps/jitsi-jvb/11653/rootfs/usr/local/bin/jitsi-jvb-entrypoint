@@ -1,0 +1,74 @@
+#!/bin/bash
+# Writes /tmp/jvb/jvb.conf from variables, then runs the videobridge.
+#   JITSI_XMPP_DOMAIN     XMPP domain (default meet.jitsi)
+#   JITSI_PROSODY_HOST    Prosody host (default jitsi-prosody), port 5222
+#   JVB_AUTH_PASSWORD     password of jvb@auth.<domain> (or JVB_AUTH_PASSWORD_FILE), required
+#   JITSI_PUBLIC_HOST     public host of the web client; bridge websockets go to wss://<host>/colibri-ws/<id>/
+#   JVB_WS_SERVER_ID      id in that path (default jvb); unique per bridge
+#   JVB_PORT              media UDP port (default 10000)
+#   JVB_ADVERTISE_IPS     comma-separated public IPs browsers should send media to (LoadBalancer or node IP)
+#   JVB_REQUIRE_VALID_ADDRESS  fail health when the bridge has only private addresses (default false, as upstream's
+#                         container setup; the public address normally comes from JVB_ADVERTISE_IPS)
+#   VIDEOBRIDGE_MAX_MEMORY Java heap (default 1024m)
+# To use your own config, mount it at /etc/jitsi/videobridge/jvb.conf.
+set -euo pipefail
+f=JVB_AUTH_PASSWORD_FILE; [ -n "${!f:-}" ] && export JVB_AUTH_PASSWORD="$(cat "${!f}")"
+: "${JVB_AUTH_PASSWORD:?JVB_AUTH_PASSWORD is required}"
+D="${JITSI_XMPP_DOMAIN:-meet.jitsi}"; C=/tmp/jvb; mkdir -p "$C"
+host="${HOSTNAME:-$(cat /proc/sys/kernel/hostname)}"
+local_ip=$(getent hosts "$host" | awk '{print $1; exit}')
+maps=""; i=0
+IFS=, read -ra ips <<< "${JVB_ADVERTISE_IPS:-}"
+for ip in "${ips[@]}"; do [ -n "$ip" ] || continue
+  maps="$maps{ local-address = \"$local_ip\", public-address = \"$ip\", name = \"ip-$i\" },"; i=$((i+1)); done
+if [ -f /etc/jitsi/videobridge/jvb.conf ]; then cp /etc/jitsi/videobridge/jvb.conf "$C/jvb.conf"; else
+cat > "$C/jvb.conf" <<CFG
+videobridge {
+  ice { udp { port = ${JVB_PORT:-10000} }, tcp { enabled = false } }
+  apis {
+    xmpp-client {
+      configs {
+        shard0 {
+          HOSTNAME = "${JITSI_PROSODY_HOST:-jitsi-prosody}"
+          PORT = "5222"
+          DOMAIN = "auth.$D"
+          USERNAME = "jvb"
+          PASSWORD = "$JVB_AUTH_PASSWORD"
+          MUC_JIDS = "jvbbrewery@internal.auth.$D"
+          MUC_NICKNAME = "$host"
+          DISABLE_CERTIFICATE_VERIFICATION = true
+        }
+      }
+    }
+  }
+  websockets {
+    enabled = true
+    domain = "${JITSI_PUBLIC_HOST:-localhost}"
+    tls = true
+    server-id = "${JVB_WS_SERVER_ID:-jvb}"
+  }
+  http-servers {
+    public { port = 9090 }
+    private { host = 0.0.0.0, port = 8080 }
+  }
+  stats { enabled = true }
+  health { require-valid-address = ${JVB_REQUIRE_VALID_ADDRESS:-false} }
+}
+ice4j {
+  harvest {
+    mapping {
+      aws { enabled = false }
+      stun { addresses = [ ] }
+      static-mappings = [ ${maps%,} ]
+    }
+  }
+}
+CFG
+chmod 0600 "$C/jvb.conf"
+fi
+cd /usr/share/jitsi-videobridge
+exec java --enable-native-access=ALL-UNNAMED -Xmx"${VIDEOBRIDGE_MAX_MEMORY:-1024m}" -XX:+UseG1GC -XX:+HeapDumpOnOutOfMemoryError \
+  -XX:HeapDumpPath=/tmp -Djdk.tls.ephemeralDHKeySize=2048 -Djava.util.logging.config.file=/usr/share/jitsi-videobridge/logging.properties \
+  -Dconfig.file="$C/jvb.conf" -Dnet.java.sip.communicator.SC_HOME_DIR_LOCATION=/tmp -Dnet.java.sip.communicator.SC_HOME_DIR_NAME=jvb \
+  -Dnet.java.sip.communicator.SC_LOG_DIR_LOCATION=/tmp ${JAVA_OPTS_APPEND:-} \
+  -cp "/usr/share/jitsi-videobridge/jitsi-videobridge.jar:/usr/share/jitsi-videobridge/lib/*" org.jitsi.videobridge.MainKt "$@"

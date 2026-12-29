@@ -1,0 +1,100 @@
+# Gotenberg, Chromium variant: HTTP API that turns HTML, Markdown and URLs into PDF with headless Chromium, and
+# merges/splits PDFs. Runtime: UBI 10 minimal, every system library from UBI (no EPEL). Chromium is the Chromium
+# project's headless shell as Google builds it for Chrome for Testing (SHA-256 pinned). Fonts: the set LibreOffice
+# bundles (Liberation, Carlito, Caladea, DejaVu, Noto...), plus Noto CJK and Noto Color Emoji. Any UID, read-only
+# root (/tmp writable). The full image (with LibreOffice, for Office files) is "gotenberg".
+ARG BASE_IMAGE=registry.access.redhat.com/ubi10/ubi-minimal:latest
+FROM registry.access.redhat.com/ubi10/ubi:latest AS build
+ARG APP_VERSION
+ARG TARGETARCH=amd64
+ARG GO_VERSION=1.27.5
+ARG GOTENBERG_COMMIT=4fa85056e9f222ba2bc136ed637384b35abb6efc
+ARG CHROMIUM_VERSION=159.0.8154.112
+ARG LO_VERSION=26.8.4
+ARG EMOJI_COMMIT=e20cbc2bbec1926686be9f9bee7d1d2cfa1fea0e
+RUN dnf -y install --nodocs git-core gcc make cmake cpio unzip tar gzip && dnf clean all
+RUN set -eu; case "$TARGETARCH" in \
+      amd64) sum=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;; \
+      arm64) sum=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o /tmp/go.tgz "https://go.dev/dl/go${GO_VERSION}.linux-${TARGETARCH}.tar.gz"; \
+    echo "$sum  /tmp/go.tgz" | sha256sum -c -; tar -C /usr/local -xzf /tmp/go.tgz; rm /tmp/go.tgz
+ENV PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local GOFLAGS=-trimpath
+RUN set -eu; git clone -q -c advice.detachedHead=false --depth 1 --branch "v${APP_VERSION}" \
+      https://github.com/gotenberg/gotenberg.git /src; cd /src; test "$(git rev-parse HEAD)" = "$GOTENBERG_COMMIT"; \
+    go mod download && go mod verify; \
+    CGO_ENABLED=0 go build -o /out/gotenberg \
+      -ldflags "-s -w -X 'github.com/gotenberg/gotenberg/v9/cmd.Version=${APP_VERSION}'" ./cmd/gotenberg-chromium
+# tini reaps the processes Chromium leaves behind (upstream's image uses it too)
+RUN set -eu; curl -fsSL -o /tmp/tini.tgz https://github.com/krallin/tini/archive/refs/tags/v0.19.0.tar.gz; \
+    echo "0fd35a7030052acd9f58948d1d900fe1e432ee37103c5561554408bdac6bbf0d  /tmp/tini.tgz" | sha256sum -c -; \
+    mkdir /tmp/tini && tar -C /tmp/tini --strip-components=1 -xzf /tmp/tini.tgz; \
+    cd /tmp/tini && cmake -DCMAKE_BUILD_TYPE=Release . >/dev/null && make tini >/dev/null && install -m 0755 tini /out/tini
+# Chromium headless shell (Chromium's own BSD-style licence), from Google's Chrome for Testing builds.
+RUN set -eu; case "$TARGETARCH" in \
+      amd64) p=linux64; sum=698e182d4e1144476a76e1453057a7cd8b4a5532270ff8813942df620b02a802 ;; \
+      arm64) p=linux-arm64; sum=c9133d3f2ab193c266b6b5611e65d30813c8168896e15d00440df4030757bd00 ;; esac; \
+    curl -fsSL -o /tmp/chs.zip \
+      "https://storage.googleapis.com/chrome-for-testing-public/${CHROMIUM_VERSION}/$p/chrome-headless-shell-$p.zip"; \
+    echo "$sum  /tmp/chs.zip" | sha256sum -c -; mkdir -p /out/chromium; cd /out/chromium; \
+    unzip -q /tmp/chs.zip; mv chrome-headless-shell-*/* .; rmdir chrome-headless-shell-*; rm -f deb.deps /tmp/chs.zip
+# Fonts: LibreOffice's font package (The Document Foundation's signed release, SHA-256 pinned), Noto CJK and emoji.
+RUN set -eu; case "$TARGETARCH" in \
+      amd64) a=x86-64; d=x86_64; sum=e00f7f0dfcdbe43e7976d0770d9ee8964e7eac656e2d5aebaa46292dbc3a1e9a ;; \
+      arm64) a=aarch64; d=aarch64; sum=e7ab2b4fc8ffbf958c3472f42a782a20212bdd53c03c8aaf4540b70e76610261 ;; esac; \
+    curl -fsSL -o /tmp/lo.tgz "https://download.documentfoundation.org/libreoffice/stable/${LO_VERSION}/rpm/$d/LibreOffice_${LO_VERSION}_Linux_${a}_rpm.tar.gz"; \
+    echo "$sum  /tmp/lo.tgz" | sha256sum -c -; mkdir -p /tmp/lo /tmp/f /out/fonts/libreoffice; \
+    tar -C /tmp/lo -xzf /tmp/lo.tgz --wildcards '*/RPMS/libobasis*-ooofonts-*.rpm'; \
+    cd /tmp/f; rpm2cpio /tmp/lo/*/RPMS/libobasis*-ooofonts-*.rpm | cpio -idm --quiet; \
+    find /tmp/f -name '*.[ot]tf' -exec cp {} /out/fonts/libreoffice/ \; ; rm -rf /tmp/lo /tmp/lo.tgz /tmp/f; \
+    cd /out/fonts; \
+    curl -fsSL -o cjk.zip https://github.com/notofonts/noto-cjk/releases/download/Sans2.004/03_NotoSansCJK-OTC.zip; \
+    echo "528f4e1b25ff3badb0321b38d015d954c4c0de926c7830ef50e4a1948f6a3eed  cjk.zip" | sha256sum -c -; \
+    unzip -q cjk.zip NotoSansCJK-Regular.ttc NotoSansCJK-Bold.ttc; rm cjk.zip; \
+    curl -fsSL -o NotoColorEmoji.ttf "https://raw.githubusercontent.com/googlefonts/noto-emoji/${EMOJI_COMMIT}/2D/fonts/NotoColorEmoji.ttf"; \
+    echo "15671215ab769fdc7162a045d56fd7d7e477c51b04e6b3c761d914d8fdd6cc44  NotoColorEmoji.ttf" | sha256sum -c -
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=1
+COPY --from=build /out/chromium/ /opt/chromium/
+# Chromium's system libraries, all from UBI.
+RUN set -eu; microdnf -y install --nodocs --setopt=install_weak_deps=0 \
+      fontconfig dejavu-sans-fonts dejavu-serif-fonts dejavu-sans-mono-fonts urw-base35-fonts tzdata \
+      nss atk at-spi2-atk cups-libs libdrm mesa-libgbm libxkbcommon libXcomposite libXdamage libXrandr libXfixes \
+      libXext libX11 libxcb pango cairo alsa-lib dbus-libs expat; \
+    microdnf clean all; rm -rf /var/cache/* /var/log/dnf* /usr/share/doc /usr/share/man; \
+    missing=$(ldd /opt/chromium/chrome-headless-shell | awk '/not found/{print $1}'); \
+    if [ -n "$missing" ]; then echo "libraries missing: $missing" >&2; exit 1; fi
+COPY --from=build /out/gotenberg /out/tini /usr/bin/
+COPY --from=build /out/fonts/ /usr/share/fonts/extra/
+# Gotenberg's own extra fonts, font settings, hyphenation data and Chromium policies, from the same source tag.
+COPY --from=build /src/build/fonts.conf /etc/fonts/conf.d/100-gotenberg.conf
+COPY --from=build /src/build/fonts/aliases.conf /etc/fonts/conf.d/29-gotenberg-aliases.conf
+COPY --from=build /src/build/fonts/ /usr/share/fonts/gotenberg/
+COPY --from=build /src/build/chromium-hyphen-data /opt/gotenberg/chromium-hyphen-data
+COPY --from=build /src/build/chromium-policies /etc/chromium/policies/managed
+RUN set -eu; rm -f /usr/share/fonts/gotenberg/aliases.conf; fc-cache -f >/dev/null; \
+    ln -s /opt/chromium/chrome-headless-shell /usr/bin/chromium; \
+    chgrp -R 0 /opt/gotenberg && chmod -R g=u /opt/gotenberg
+LABEL org.opencontainers.image.title="gotenberg-chromium" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Gotenberg PDF API, Chromium variant" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="gotenberg-chromium" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Gotenberg PDF API, Chromium variant" \
+      description="Gotenberg ${APP_VERSION} (HTML, Markdown and URLs to PDF with headless Chromium) built from source, UBI 10 minimal runtime. Any UID, read-only root." \
+      io.k8s.display-name="gotenberg-chromium ${APP_VERSION}" \
+      io.openshift.expose-services="3000:http" \
+      io.openshift.tags="gotenberg,pdf,chromium"
+ENV HOME=/tmp XDG_DATA_HOME=/tmp/.data XDG_CONFIG_HOME=/tmp/.config XDG_CACHE_HOME=/tmp/.cache \
+    LANG=C.UTF-8 LC_ALL=C.UTF-8 TZ=UTC \
+    CHROMIUM_BIN_PATH=/usr/bin/chromium CHROMIUM_HYPHEN_DATA_DIR_PATH=/opt/gotenberg/chromium-hyphen-data \
+    OTEL_TRACES_EXPORTER=none OTEL_METRICS_EXPORTER=none OTEL_LOGS_EXPORTER=none
+USER 1001
+WORKDIR /tmp
+EXPOSE 3000
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["gotenberg"]

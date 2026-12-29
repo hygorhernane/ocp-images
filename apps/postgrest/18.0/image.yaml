@@ -1,0 +1,9 @@
+name: postgrest
+version: "18.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://postgrest.org
+license: MIT
+sha256_amd64: 28729c0247706677e65ceeeea73f39601eddcd86006721593c888dc031e93776   # GitHub release asset digest
+sha256_arm64: 14d28145284cbc3c44787e19566aafe860e6a8afb8e8f133682b6d1e0febdf06

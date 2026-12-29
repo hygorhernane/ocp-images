@@ -1,0 +1,40 @@
+# mantisbt-fpm: MantisBT (bug and issue tracker) on our hardened php-fpm 8.5 (Red Hat Hardened Images: no shell, no
+# package manager). Serves FastCGI on port 9000; the generic nginx image is the web front (nginx-site.conf). The code
+# is read-only and nothing is stored.
+ARG BASE_IMAGE=quay.io/hygorhernane/php-fpm:8.5.14
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG APP_VERSION
+ARG APP_SHA256
+RUN microdnf -y install tar gzip unzip findutils && microdnf clean all
+RUN set -eux; \
+    test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; exit 1; }; \
+    curl -fsSL -o /tmp/app.dl "https://downloads.sourceforge.net/project/mantisbt/mantis-stable/${APP_VERSION}/mantisbt-${APP_VERSION}.tar.gz"; echo "${APP_SHA256}  /tmp/app.dl" | sha256sum -c -; \
+    mkdir -p /src/app /out/usr/share/mantisbt /out/var; cd /src/app; \
+    tar -xzf /tmp/app.dl --strip-components=1; rm -rf admin/install.php admin/check doc/en-US .github; rmdir /out/var; mkdir /out/var; \
+    chmod -R u=rwX,g=rX,o=rX /src/app /out/usr/share/mantisbt
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=1
+COPY --from=fetch --chown=0:0 /src/app/ /var/www/html/
+COPY --from=fetch --chown=0:0 /out/usr/share/mantisbt/ /usr/share/mantisbt/
+COPY rootfs/ /
+USER 65532
+
+LABEL org.opencontainers.image.title="mantisbt-fpm" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="MantisBT ${APP_VERSION} (PHP-FPM) for OpenShift and Kubernetes" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="GPL-2.0-or-later" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="mantisbt-fpm" version="${APP_VERSION}" release="${REVISION}" \
+      summary="MantisBT ${APP_VERSION}, bug and issue tracker" \
+      description="MantisBT ${APP_VERSION} on hardened PHP-FPM 8.5 (no shell, no package manager). Code read-only." \
+      io.k8s.display-name="MantisBT ${APP_VERSION} (PHP-FPM)" \
+      io.openshift.expose-services="9000:fastcgi" \
+      io.openshift.tags="mantisbt,issues,bugs,php"
+
+ENV MANTIS_DB_TYPE=mysqli
+ENTRYPOINT ["/usr/local/bin/mantisbt-entrypoint"]
+CMD ["/usr/sbin/php-fpm", "--nodaemonize", "--fpm-config", "/etc/php-fpm.conf"]

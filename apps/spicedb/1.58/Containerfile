@@ -1,0 +1,44 @@
+# SpiceDB 1.58.0: database of permissions: who may do what with which object.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; keeps nothing on disk.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip xz unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=1.58.0
+ARG SHA256_AMD64=24727b385ebc67242f8aa04a47143737eb2480d84a504b7088712a8496f2783b
+ARG SHA256_ARM64=a70154e6c5d23bb6951d535bc261b836aee4de784804d33dfc179beeef7db992
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/spicedb; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/authzed/spicedb/releases/download/v${APP_VERSION}/spicedb_${APP_VERSION}_linux_amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/authzed/spicedb/releases/download/v${APP_VERSION}/spicedb_${APP_VERSION}_linux_arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/spicedb" /rootfs/usr/local/bin/spicedb; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/spicedb/ \;
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=1.58.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="spicedb" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="SpiceDB ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="spicedb" version="${APP_VERSION}" release="${REVISION}" \
+      summary="SpiceDB ${APP_VERSION}, database of permissions: who may do what with which object" \
+      description="The SpiceDB release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="SpiceDB ${APP_VERSION}" \
+      io.openshift.tags="spicedb,authorization,permissions,zanzibar" \
+      io.openshift.expose-services="50051:grpc,8443:http,9090:metrics"
+ENV SPICEDB_HTTP_ENABLED=true SPICEDB_TELEMETRY_ENDPOINT= SPICEDB_SKIP_RELEASE_CHECK=true HOME=/tmp TZ=UTC
+EXPOSE 50051 8443 9090
+USER 65532
+ENTRYPOINT ["/usr/local/bin/spicedb"]
+CMD ["serve"]

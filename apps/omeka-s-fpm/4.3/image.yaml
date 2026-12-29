@@ -1,0 +1,8 @@
+name: omeka-s-fpm
+version: "4.3.0"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://omeka.org/s/
+license: GPL-3.0-only
+sha256: b2412ba666acd5de9f6e85508878dfc819e4c202d986b16ea1ca0f8de09a2815   # release

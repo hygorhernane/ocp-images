@@ -1,0 +1,8 @@
+name: ojs-fpm
+version: "3.5.0.7"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://pkp.sfu.ca/software/ojs/
+license: GPL-3.0-only
+sha256: 75bccc599229c203d7c27d841c5fdb44c1175c9f51b1c016524cda8f137cf70a   # release

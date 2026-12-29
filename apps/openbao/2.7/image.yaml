@@ -1,0 +1,9 @@
+name: openbao
+version: "2.7.4"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://openbao.org
+license: MPL-2.0
+sha256_amd64: 07da74902ea02b35acf06dd5e446e02fd8dd982f82ca06a0ae6c4e27a38d0cd4   # the project's own checksum list
+sha256_arm64: 983ce6e4c9bc431d2f8767f72286bb4989859c3526ecc30c529d2c36a7c098b8

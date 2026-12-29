@@ -1,0 +1,14 @@
+#!/bin/bash
+# Create the broker on the volume at the first start, then run it.
+set -euo pipefail
+if [ $# -gt 0 ]; then exec "$@"; fi
+b=/var/lib/artemis/broker
+if [ ! -f "$b/etc/broker.xml" ]; then
+  [ -n "${ARTEMIS_PASSWORD_FILE:-}" ] && ARTEMIS_PASSWORD=$(<"$ARTEMIS_PASSWORD_FILE")
+  : "${ARTEMIS_PASSWORD:?set ARTEMIS_PASSWORD or ARTEMIS_PASSWORD_FILE}"
+  rm -rf "$b"
+  /opt/artemis/bin/artemis create "$b" --user "$ARTEMIS_USER" --password "$ARTEMIS_PASSWORD" --role admin --require-login --silent \
+    --host 0.0.0.0 --http-host 0.0.0.0 --relax-jolokia --nio --no-autotune ${ARTEMIS_CREATE_ARGS:-}
+fi
+export JAVA_ARGS_APPEND="-XX:MaxRAMPercentage=60 ${JAVA_ARGS_APPEND:-}"
+exec "$b/bin/artemis" run

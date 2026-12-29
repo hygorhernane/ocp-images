@@ -1,0 +1,8 @@
+name: dokuwiki-fpm
+version: "2026-07-14d"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.dokuwiki.org
+license: GPL-2.0-only
+sha256: 7fcbffd115f53155525f243e591b492198df47c7244fc67a47cbe767e4a608b1   # release

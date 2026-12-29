@@ -1,0 +1,46 @@
+# InfluxDB 2.10.3: time series database, version 2 with web page and Flux.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /var/lib/influxdb2.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=2.10.3
+ARG SHA256_AMD64=23fad842c73629871a706b73a2641e5025d10f48b31a5330137beb055953105c
+ARG SHA256_ARM64=cd9cf675e0465771038b1bb4ca392777b5b46c0a179904a02dca6efa7e70de44
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/influxdb; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://dl.influxdata.com/influxdb/releases/influxdb2-${APP_VERSION}_linux_amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://dl.influxdata.com/influxdb/releases/influxdb2-${APP_VERSION}_linux_arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/influxdb2-${APP_VERSION}/influxd" /rootfs/usr/local/bin/influxd; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/influxdb/ \;; \
+    mkdir -p /rootfs/var/lib/influxdb2; chmod 0775 /rootfs/var/lib/influxdb2
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=2.10.3
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="influxdb" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="InfluxDB ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="influxdb" version="${APP_VERSION}" release="${REVISION}" \
+      summary="InfluxDB ${APP_VERSION}, time series database, version 2 with web page and Flux" \
+      description="The InfluxDB release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="InfluxDB ${APP_VERSION}" \
+      io.openshift.tags="influxdb,metrics,timeseries" \
+      io.openshift.expose-services="8086:http"
+ENV INFLUXD_BOLT_PATH=/var/lib/influxdb2/influxd.bolt INFLUXD_SQLITE_PATH=/var/lib/influxdb2/influxd.sqlite INFLUXD_ENGINE_PATH=/var/lib/influxdb2/engine INFLUXD_REPORTING_DISABLED=true HOME=/tmp TZ=UTC
+VOLUME /var/lib/influxdb2
+EXPOSE 8086
+USER 65532
+ENTRYPOINT ["/usr/local/bin/influxd"]
+CMD ["run"]

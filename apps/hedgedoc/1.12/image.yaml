@@ -1,0 +1,8 @@
+name: hedgedoc
+version: "1.12.3"
+revision: 1
+base: registry.access.redhat.com/hi/nodejs:24   # builder: nodejs:24-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://hedgedoc.org
+license: AGPL-3.0-only
+sha256: 58b91922938b52042ce1bdfec83121e02e577b141638f40f8eae8a081f38049b

@@ -1,0 +1,46 @@
+# Pocket ID 3.5.0: sign-in for all your apps with passkeys instead of passwords.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /app/data.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip xz unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=3.5.0
+ARG SHA256_AMD64=dc4663edb8b1978b8a3fabc4b2fc9b0ad0e92018dd38535731960a12dd94d126
+ARG SHA256_ARM64=7464690c68d406ecc716f5d9706685a0977e5a3e3e06fbf54d454d8af2cbfddc
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/pocket-id; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/pocket-id/pocket-id/releases/download/v${APP_VERSION}/pocket-id_linux_amd64" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/pocket-id/pocket-id/releases/download/v${APP_VERSION}/pocket-id_linux_arm64" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; mv app.dl app/pocket-id_linux_${TARGETARCH}; \
+    install -m 0755 "app/pocket-id_linux_${TARGETARCH}" /rootfs/usr/local/bin/pocket-id; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/pocket-id/ \;; \
+    mkdir -p /rootfs/app/data; chmod 0775 /rootfs/app/data
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=3.5.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="pocket-id" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Pocket ID ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="BSD-2-Clause" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="pocket-id" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Pocket ID ${APP_VERSION}, sign-in for all your apps with passkeys instead of passwords" \
+      description="The Pocket ID release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Pocket ID ${APP_VERSION}" \
+      io.openshift.tags="pocket-id,oidc,sso,passkeys" \
+      io.openshift.expose-services="1411:http"
+ENV PORT=1411 HOST=0.0.0.0 ANALYTICS_DISABLED=true CACHE_PATH=/tmp/cache HOME=/tmp TZ=UTC
+WORKDIR /app
+VOLUME /app/data
+EXPOSE 1411
+USER 65532
+ENTRYPOINT ["/usr/local/bin/pocket-id"]

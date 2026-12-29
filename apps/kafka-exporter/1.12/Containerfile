@@ -1,0 +1,43 @@
+# Kafka exporter 1.12.0: Prometheus metrics of Kafka topics and consumer groups.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; keeps nothing on disk.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=1.12.0
+ARG SHA256_AMD64=4993aeeeec4626b8460621d32b221d7d5247c570f1943ebb1e66dcb90645dff7
+ARG SHA256_ARM64=7607a7a4c7280e86d380858f4158e24777d56707981cb677fc28ac5d8620d864
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/kafka-exporter; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/danielqsj/kafka_exporter/releases/download/v${APP_VERSION}/kafka_exporter-${APP_VERSION}.linux-amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/danielqsj/kafka_exporter/releases/download/v${APP_VERSION}/kafka_exporter-${APP_VERSION}.linux-arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/kafka_exporter-${APP_VERSION}.linux-${TARGETARCH}/kafka_exporter" /rootfs/usr/local/bin/kafka_exporter; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/kafka-exporter/ \;
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=1.12.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="kafka-exporter" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Kafka exporter ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="kafka-exporter" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Kafka exporter ${APP_VERSION}, Prometheus metrics of Kafka topics and consumer groups" \
+      description="The Kafka exporter release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Kafka exporter ${APP_VERSION}" \
+      io.openshift.tags="kafka,prometheus,exporter" \
+      io.openshift.expose-services="9308:http"
+ENV HOME=/tmp TZ=UTC
+EXPOSE 9308
+USER 65532
+ENTRYPOINT ["/usr/local/bin/kafka_exporter"]

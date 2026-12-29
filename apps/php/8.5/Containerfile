@@ -1,0 +1,78 @@
+# php: Red Hat's hardened PHP 8.5 command line (Red Hat Hardened Images) plus the extensions most PHP apps need:
+# intl, gd, zip, pgsql, ldap, soap, bcmath, gmp from Red Hat's hardened packages; redis and apcu built from PECL
+# source (checksums pinned). No shell, no package manager, runs as any UID.
+# The first image of the PHP family: php-fpm is built on top of this one (apps/php-fpm), so both share these layers.
+# (PHP_RELEASE, not PHP_VERSION: the Red Hat image already sets PHP_VERSION=v8.5.x in its environment.)
+ARG PHP_RELEASE=8.5.14
+ARG BASE_IMAGE=registry.access.redhat.com/hi/php:${PHP_RELEASE}
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/php:${PHP_RELEASE}-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG PHP_RELEASE
+ARG REDIS_VERSION=6.4.0
+ARG REDIS_SHA256=d57629a0f312a0b5e6ff7c8b68c57774c743904682ee0e7ac13a2f050cd1a97a
+ARG APCU_VERSION=5.2.0
+ARG APCU_SHA256=3ee4330c8405c30f2befa8af0824d634cd8a08abf0393f999a56d2e44069281b
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 gzip gawk sed grep file findutils gcc make autoconf "php-devel-${PHP_RELEASE}" && dnf clean all
+
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      "php-cli-${PHP_RELEASE}" "php-process-${PHP_RELEASE}" "php-intl-${PHP_RELEASE}" "php-gd-${PHP_RELEASE}" \
+      "php-pgsql-${PHP_RELEASE}" "php-ldap-${PHP_RELEASE}" "php-soap-${PHP_RELEASE}" "php-bcmath-${PHP_RELEASE}" \
+      "php-gmp-${PHP_RELEASE}" php-pecl-zip; \
+    dnf -y --installroot=/rootfs clean all; \
+    # Red Hat's command-line image keeps a shell; this family does not (as in Red Hat's own PHP-FPM image).
+    for p in bash coreutils coreutils-single coreutils-common grep findutils gnulib-l10n; do \
+      ! rpm --root /rootfs -q "$p" >/dev/null 2>&1 || rpm --root /rootfs -e --nodeps --noscripts "$p"; \
+    done; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+
+# PECL extensions, built against the same PHP version and copied into the image.
+RUN set -eux; cd /tmp; \
+    for e in "redis ${REDIS_VERSION} ${REDIS_SHA256}" "apcu ${APCU_VERSION} ${APCU_SHA256}"; do \
+      set -- $e; \
+      curl -fsSL -o "$1.tgz" "https://pecl.php.net/get/$1-$2.tgz"; \
+      echo "$3  $1.tgz" | sha256sum -c -; \
+      tar -xzf "$1.tgz"; cd "$1-$2"; phpize; ./configure --quiet; make -s -j"$(nproc)"; \
+      install -m 0755 "modules/$1.so" /rootfs/usr/lib64/php/modules/; cd /tmp; \
+    done; \
+    printf 'extension=redis.so\n' > /rootfs/etc/php.d/50-redis.ini; \
+    printf 'extension=apcu.so\napc.enable_cli=0\n' > /rootfs/etc/php.d/40-apcu.ini
+
+COPY rootfs/ /rootfs/
+RUN set -eux; \
+    mkdir -p /rootfs/var/www/html; chmod 0755 /rootfs/var/www/html; \
+    chroot /rootfs /usr/bin/php -m > /tmp/modules; \
+    for m in intl gd zip pgsql pdo_pgsql ldap soap bcmath gmp redis apcu sodium pcntl posix mbstring opcache; do \
+      grep -qix "$m" /tmp/modules || grep -qix "zend $m" /tmp/modules || { echo "missing PHP module: $m" >&2; exit 1; }; \
+    done; \
+    ! find /rootfs \( -path '*/bin/sh' -o -path '*/bin/bash' -o -path '*/bin/dnf*' -o -path '*/bin/microdnf' \) | grep -q .
+
+# A whole new root: removing the shell from Red Hat's command-line image cannot be done as a layer on top of it.
+FROM scratch
+ARG PHP_RELEASE
+ARG REVISION=2
+COPY --from=builder /rootfs/ /
+RUN ["/usr/bin/php", "-r", "exit(extension_loaded('sodium') && extension_loaded('intl') ? 0 : 1);"]
+
+LABEL org.opencontainers.image.title="php" \
+      org.opencontainers.image.version="${PHP_RELEASE}" \
+      org.opencontainers.image.description="Red Hat's hardened PHP ${PHP_RELEASE} with the extensions common PHP apps need" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="PHP-3.01" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="php" version="${PHP_RELEASE}" release="${REVISION}" \
+      summary="Hardened PHP ${PHP_RELEASE} command line for PHP apps" \
+      description="Red Hat Hardened Images PHP ${PHP_RELEASE} plus intl, gd, zip, pgsql, ldap, soap, bcmath, gmp, redis and apcu. No shell, no package manager." \
+      io.k8s.display-name="PHP ${PHP_RELEASE} (hardened)" \
+      io.openshift.tags="php,hardened"
+
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC PHP_INI_SCAN_DIR=/etc/php.d PHP_VERSION=v${PHP_RELEASE}
+WORKDIR /var/www/html
+USER 65532
+ENTRYPOINT ["/usr/bin/php"]
+CMD ["-a"]

@@ -1,0 +1,61 @@
+# netbox: NetBox (inventory of networks, addresses and racks) on Red Hat's hardened Python 3.13 (Red Hat Hardened
+# Images). The project's source (SHA-256 pinned) with its own pinned requirements, served by Granian. No shell, no
+# package manager; runs as any UID with a read-only root; data in /var/lib/netbox.
+ARG PY_RELEASE=3.13
+ARG BASE_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG PY_RELEASE
+ARG APP_VERSION=4.7.8
+ARG APP_SHA256=fd9f80df56e7612cac03709eb6ca53db2af6e0c8edd63a85be27f9e1b7bb6f03
+ARG GRANIAN_VERSION=2.8.10
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 gcc gcc-c++ tar gzip "python${PY_RELEASE}-devel-$(rpm -q --qf %{version} python${PY_RELEASE})" libpq-devel openldap-devel cyrus-sasl-devel libffi-devel && dnf clean all
+COPY rootfs/etc/netbox/ /etc/netbox/
+RUN set -eux; python${PY_RELEASE} -m venv /opt/venv; /opt/venv/bin/pip install --no-cache-dir --upgrade pip; \
+    curl -fsSL -o /tmp/n.tgz "https://github.com/netbox-community/netbox/archive/refs/tags/v${APP_VERSION}.tar.gz"; echo "$APP_SHA256  /tmp/n.tgz" | sha256sum -c -; \
+    mkdir /opt/netbox; tar -xzf /tmp/n.tgz -C /opt/netbox --strip-components=1; cd /opt/netbox; \
+    /opt/venv/bin/pip install --no-cache-dir -r requirements.txt "granian==${GRANIAN_VERSION}" django-auth-ldap; \
+    rm -rf .claude .github .tx contrib scripts requirements_testing.txt base_requirements.txt upgrade.sh; ln -s /etc/netbox/configuration.py netbox/netbox/configuration.py; \
+    SECRET_KEY=build-only-build-only-build-only-build-only-build-only /opt/venv/bin/python netbox/manage.py collectstatic --no-input; \
+    rm -rf netbox/media netbox/reports netbox/scripts docs mkdocs.yml; find . -name __pycache__ -prune -exec rm -rf {} +; chmod -R a+rX,go-w /opt/netbox; \
+    /opt/venv/bin/pip freeze > /opt/venv/requirements.txt; /opt/venv/bin/pip uninstall -y pip; find /opt/venv -name '__pycache__' -prune -exec rm -rf {} +
+
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install libpq libstdc++ openldap; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf; \
+    for p in bash coreutils coreutils-single coreutils-common grep sed findutils gnulib-l10n; do \
+      ! rpm --root /rootfs -q "$p" >/dev/null 2>&1 || rpm --root /rootfs -e --nodeps --noscripts "$p"; \
+    done; \
+    cp -a /opt/venv /opt/netbox /rootfs/opt/; mkdir -p /rootfs/var/lib/netbox; chgrp 0 /rootfs/var/lib/netbox; chmod 0775 /rootfs/var/lib/netbox
+COPY rootfs/ /rootfs/
+RUN set -eux; ! find /rootfs \( -path '*/bin/sh' -o -path '*/bin/bash' -o -path '*/bin/dnf*' -o -path '*/bin/microdnf' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=4.7.8
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="netbox" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="NetBox ${APP_VERSION} on Red Hat's hardened Python 3.13" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="netbox" version="${APP_VERSION}" release="${REVISION}" \
+      summary="NetBox ${APP_VERSION}, inventory of networks, addresses and racks" \
+      description="NetBox on Red Hat's hardened Python 3.13. No package manager, runs as any UID." \
+      io.k8s.display-name="NetBox ${APP_VERSION}" \
+      io.openshift.tags="netbox,ipam,dcim,network" \
+      io.openshift.expose-services="8080:http"
+ENV PATH=/opt/venv/bin:/usr/local/bin:/usr/bin PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 LANG=C.UTF-8 TZ=UTC HOME=/tmp GRANIAN_HOST=0.0.0.0 GRANIAN_PORT=8080 GRANIAN_WORKERS=2 GRANIAN_STATIC_PATH_ROUTE=/static GRANIAN_STATIC_PATH_MOUNT=/opt/netbox/netbox/static
+WORKDIR /var/lib/netbox
+VOLUME /var/lib/netbox
+EXPOSE 8080
+USER 65532
+ENTRYPOINT []
+CMD ["granian", "--interface", "wsgi", "--working-dir", "/opt/netbox/netbox", "--respawn-failed-workers", "netbox.wsgi:application"]

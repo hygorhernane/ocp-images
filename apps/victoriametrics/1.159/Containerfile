@@ -1,0 +1,46 @@
+# VictoriaMetrics 1.159.0: time series database, Prometheus-compatible (single node).
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /storage.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=1.159.0
+ARG SHA256_AMD64=0c618112363f0e9e98969f344e3d8f478a523a8e040eb87c386d9d722806127f
+ARG SHA256_ARM64=84399116f791ab473fb3d9cf0185e8d6cd6f0d2a6cac4f4a251a4613fa04c67d
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/victoriametrics; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/v${APP_VERSION}/victoria-metrics-linux-amd64-v${APP_VERSION}.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/v${APP_VERSION}/victoria-metrics-linux-arm64-v${APP_VERSION}.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/victoria-metrics-prod" /rootfs/usr/local/bin/victoria-metrics; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/victoriametrics/ \;; \
+    mkdir -p /rootfs/storage; chmod 0775 /rootfs/storage
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=1.159.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="victoriametrics" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="VictoriaMetrics ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="victoriametrics" version="${APP_VERSION}" release="${REVISION}" \
+      summary="VictoriaMetrics ${APP_VERSION}, time series database, Prometheus-compatible (single node)" \
+      description="The VictoriaMetrics release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="VictoriaMetrics ${APP_VERSION}" \
+      io.openshift.tags="victoriametrics,metrics,prometheus" \
+      io.openshift.expose-services="8428:http"
+ENV HOME=/tmp TZ=UTC
+VOLUME /storage
+EXPOSE 8428
+USER 65532
+ENTRYPOINT ["/usr/local/bin/victoria-metrics"]
+CMD ["-storageDataPath=/storage", "-httpListenAddr=:8428"]

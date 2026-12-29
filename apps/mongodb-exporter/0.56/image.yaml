@@ -1,0 +1,9 @@
+name: mongodb-exporter
+version: "0.56.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/percona/mongodb_exporter
+license: Apache-2.0
+sha256_amd64: f7d69436ce9170b30a1d2699ac1bf472bb38fbdbaad293fe1c3c4dc36db20155   # the project's own checksum list
+sha256_arm64: e92a092ddf7fca852d23f3604ab0876ce97e855e0d35c1866fc757fca152b069

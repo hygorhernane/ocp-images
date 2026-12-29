@@ -1,0 +1,9 @@
+name: flink
+version: "2.4.0"
+revision: 2
+base: registry.access.redhat.com/hi/openjdk:21-runtime   # Red Hat Hardened Images; builder: 21-runtime-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://flink.apache.org
+license: Apache-2.0
+sha512: 19bb793f1bb8ffeabddd929701df693991242422a83ce08b62a521df504bb2252476594c0d14ec7c56e14d76b5a0ad694472c6536dd8d371ed11288e90f97c84   # flink-2.4.0-bin-scala_2.12.tgz, ASF .sha512; GPG signature checked (key E11F792053638C56C98ACFADB5B638DCA5F94E4A)
+entrypoint: "apache/flink-docker 64106876445e83fab073bca644e3a1e119189e56, 2.4/scala_2.12-java21-ubuntu/docker-entrypoint.sh sha256 4c539bc22adf0b3486b052020fe26d6bcf153483709d81deea53ac03e631f7ef"

@@ -1,0 +1,8 @@
+name: kroki
+version: "0.39.0"
+revision: 1
+base: registry.access.redhat.com/ubi10/ubi:latest
+platforms: [linux/amd64, linux/arm64]
+upstream: https://kroki.io
+license: MIT
+sha256: c179106fd7541f88adb02369d11f483a1dedea2c390745377d43e709c8301493

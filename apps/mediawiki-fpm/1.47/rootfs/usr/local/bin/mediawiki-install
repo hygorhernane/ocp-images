@@ -1,0 +1,42 @@
+#!/usr/bin/php
+<?php
+// Installs MediaWiki into an existing database with MediaWiki's own installer, from environment variables, and writes
+// LocalSettings.php into the data volume with the container settings added. Variables: MEDIAWIKI_DB_TYPE (mysql or
+// postgres), MEDIAWIKI_DB_HOST, MEDIAWIKI_DB_PORT, MEDIAWIKI_DB_NAME, MEDIAWIKI_DB_USER, MEDIAWIKI_DB_PASSWORD,
+// MEDIAWIKI_SERVER (https://wiki.example.com, required), MEDIAWIKI_SITE_NAME, MEDIAWIKI_ADMIN_USER,
+// MEDIAWIKI_ADMIN_PASSWORD, MEDIAWIKI_LANG. Any variable can also be read from a file: set NAME_FILE.
+umask(0002);
+function env_or(string $name, ?string $default = null): ?string {
+    $file = getenv($name . '_FILE');
+    if ($file !== false && $file !== '') { return rtrim((string) file_get_contents($file), "\r\n"); }
+    $v = getenv($name);
+    return ($v === false || $v === '') ? $default : $v;
+}
+$conf = '/var/mediawiki/LocalSettings.php';
+if (is_file($conf)) { echo "MediaWiki is already installed\n"; exit(0); }
+foreach (['MEDIAWIKI_SERVER', 'MEDIAWIKI_DB_PASSWORD', 'MEDIAWIKI_ADMIN_PASSWORD'] as $req) {
+    if (env_or($req) === null) { fwrite(STDERR, "$req (or {$req}_FILE) is required\n"); exit(2); }
+}
+$type = env_or('MEDIAWIKI_DB_TYPE', 'mysql');
+$args = ['/usr/bin/php', '/var/www/html/maintenance/run.php', 'install',
+    '--confpath=/var/mediawiki', '--with-extensions', '--scriptpath=',
+    '--server=' . rtrim(env_or('MEDIAWIKI_SERVER'), '/'),
+    '--lang=' . env_or('MEDIAWIKI_LANG', 'en'),
+    '--dbtype=' . $type,
+    '--dbserver=' . env_or('MEDIAWIKI_DB_HOST', $type === 'postgres' ? 'postgresql' : 'mysql'),
+    '--dbname=' . env_or('MEDIAWIKI_DB_NAME', 'mediawiki'),
+    '--dbuser=' . env_or('MEDIAWIKI_DB_USER', 'mediawiki'),
+    '--dbpass=' . env_or('MEDIAWIKI_DB_PASSWORD'),
+    '--installdbuser=' . env_or('MEDIAWIKI_DB_USER', 'mediawiki'),
+    '--installdbpass=' . env_or('MEDIAWIKI_DB_PASSWORD'),
+    '--pass=' . env_or('MEDIAWIKI_ADMIN_PASSWORD')];
+if ($port = env_or('MEDIAWIKI_DB_PORT')) { $args[] = "--dbport=$port"; }
+$args[] = env_or('MEDIAWIKI_SITE_NAME', 'Wiki');
+$args[] = env_or('MEDIAWIKI_ADMIN_USER', 'Admin');
+$p = proc_open($args, [1 => STDOUT, 2 => STDERR], $pipes, '/var/www/html');   // array form: no shell
+$rc = proc_close($p);
+if ($rc !== 0) { exit($rc); }
+file_put_contents($conf, "\n# Container settings (uploads and cache in the data volume, router headers):\n"
+    . "require_once '/usr/share/mediawiki/container-settings.php';\n", FILE_APPEND | LOCK_EX);
+chmod($conf, 0660);
+echo "LocalSettings.php written to $conf\n";

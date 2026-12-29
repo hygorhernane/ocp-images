@@ -1,0 +1,84 @@
+# php-sodium: PHP-FPM 8.4, minimal: no package manager, only PHP and its runtime packages. For any PHP app.
+#
+# UBI 10 does not ship every common PHP extension, most importantly sodium (libsodium cryptography,
+# required by Moodle and many frameworks), plus zip, redis and apcu. They come from EPEL and Remi's PHP repository
+# (Remi Collet maintains PHP for Fedora and RHEL). Everything is installed into an empty root in the
+# builder stage, and only that root is shipped.
+ARG BASE_IMAGE=registry.access.redhat.com/ubi10/ubi:latest
+
+FROM ${BASE_IMAGE} AS builder
+ARG PHP_VERSION=8.4
+ARG ROOT=/rootfs
+
+RUN set -eux; \
+    el=$(rpm -E %rhel); \
+    dnf -y install \
+      "https://dl.fedoraproject.org/pub/epel/epel-release-latest-${el}.noarch.rpm" \
+      "https://rpms.remirepo.net/enterprise/remi-release-${el}.rpm"; \
+    if [ -f "/etc/yum.repos.d/remi-php${PHP_VERSION/./}.repo" ]; then \
+      dnf config-manager setopt "remi-php${PHP_VERSION/./}.enabled=1"; \
+    else \
+      dnf -y module reset php && dnf -y module enable "php:remi-${PHP_VERSION}"; \
+    fi; \
+    dnf -y clean all
+
+# The empty root reuses the builder's repository settings.
+RUN mkdir -p ${ROOT}/etc && cp -a /etc/yum.repos.d /etc/pki /etc/dnf /etc/os-release ${ROOT}/etc/
+
+RUN set -eux; \
+    dnf -y --installroot=${ROOT} --releasever=$(rpm -E %rhel) \
+      --setopt=install_weak_deps=False --setopt=tsflags=nodocs \
+      install \
+        glibc-minimal-langpack tzdata ca-certificates coreutils-single \
+        php-cli php-fpm php-common php-opcache \
+        php-sodium php-mbstring php-xml php-soap php-intl php-gd php-bcmath php-process \
+        php-pdo php-pgsql php-mysqlnd php-ldap \
+        php-pecl-zip php-pecl-apcu php-pecl-redis6; \
+    dnf -y --installroot=${ROOT} clean all; \
+    ${ROOT}/usr/bin/true 2>/dev/null || true
+
+# Settings, a non-root user, and group-0 writable paths (OpenShift runs us as a random UID in group 0).
+# App code under /var/www/html stays read-only; apps write to volumes.
+COPY rootfs/ ${ROOT}/
+RUN set -eux; \
+    echo 'php:x:1001:0:php:/tmp:/sbin/nologin' >> ${ROOT}/etc/passwd; \
+    sed -i -e 's/^listen = .*/listen = 9000/' \
+           -e 's/^listen.allowed_clients/;listen.allowed_clients/' \
+           -e 's/^user = .*/;user = php/' -e 's/^group = .*/;group = php/' \
+           -e '/^php_value\[session/d' -e '/^php_value\[soap/d' -e '/^php_admin_value\[error_log\]/d' \
+           ${ROOT}/etc/php-fpm.d/www.conf; \
+    sed -i -e 's|^error_log = .*|error_log = /proc/self/fd/2|' -e 's|^pid = .*|pid = /tmp/php-fpm.pid|' \
+           ${ROOT}/etc/php-fpm.conf; \
+    mkdir -p ${ROOT}/var/www/html ${ROOT}/var/lib/php/session ${ROOT}/tmp; \
+    chmod 1777 ${ROOT}/tmp; \
+    chmod 0755 ${ROOT}/var/www/html; \
+    chgrp -R 0 ${ROOT}/var/lib/php; chmod -R g=u ${ROOT}/var/lib/php; \
+    rm -rf ${ROOT}/etc/yum.repos.d ${ROOT}/etc/dnf ${ROOT}/var/cache/* ${ROOT}/var/log/dnf* \
+           ${ROOT}/usr/share/doc ${ROOT}/usr/share/man ${ROOT}/usr/share/info; \
+    ${ROOT}/usr/bin/php -v >/dev/null 2>&1 || chroot ${ROOT} /usr/bin/php -m
+
+FROM scratch
+ARG PHP_VERSION=8.4
+ARG REVISION=2
+COPY --from=builder /rootfs/ /
+
+LABEL org.opencontainers.image.title="php-sodium" \
+      org.opencontainers.image.version="${PHP_VERSION}" \
+      org.opencontainers.image.description="Minimal PHP-FPM ${PHP_VERSION} with sodium and common extensions, built from UBI 10 packages" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="PHP-3.01" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="php-sodium" version="${PHP_VERSION}" release="${REVISION}" \
+      summary="PHP-FPM ${PHP_VERSION} with sodium" \
+      description="Minimal PHP-FPM ${PHP_VERSION} with sodium, intl, gd, zip, redis, apcu, pgsql, mysql, ldap, soap. No package manager." \
+      io.k8s.display-name="PHP-FPM ${PHP_VERSION} (sodium)" \
+      io.openshift.expose-services="9000:fastcgi" \
+      io.openshift.tags="php,php-fpm,sodium"
+
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC PHP_INI_SCAN_DIR=/etc/php.d
+WORKDIR /var/www/html
+USER 1001
+EXPOSE 9000
+STOPSIGNAL SIGQUIT
+# PHP-FPM is the default command, not a fixed entrypoint, so `php ...` and app CLIs run directly.
+CMD ["/usr/sbin/php-fpm", "--nodaemonize", "--fpm-config", "/etc/php-fpm.conf"]

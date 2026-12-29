@@ -1,0 +1,47 @@
+# Pyroscope 2.5.1: shows which part of a program uses the processor and the memory.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /var/lib/pyroscope.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip xz unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=2.5.1
+ARG SHA256_AMD64=65182f7e2caf15ffd7ed6f3493343957f3ba77215cc8b7d5ab0b08dea49c31e8
+ARG SHA256_ARM64=edf8735cefb595723ecc469477e7f0ede90e87e7b30f9de3b40e3d5f7c20387e
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/pyroscope; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/grafana/pyroscope/releases/download/v${APP_VERSION}/pyroscope_${APP_VERSION}_linux_amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/grafana/pyroscope/releases/download/v${APP_VERSION}/pyroscope_${APP_VERSION}_linux_arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/pyroscope" /rootfs/usr/local/bin/pyroscope; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/pyroscope/ \;; \
+    mkdir -p /rootfs/var/lib/pyroscope; chmod 0775 /rootfs/var/lib/pyroscope
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=2.5.1
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="pyroscope" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Pyroscope ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="pyroscope" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Pyroscope ${APP_VERSION}, shows which part of a program uses the processor and the memory" \
+      description="The Pyroscope release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Pyroscope ${APP_VERSION}" \
+      io.openshift.tags="pyroscope,profiling,observability" \
+      io.openshift.expose-services="4040:http"
+ENV HOME=/tmp TZ=UTC
+WORKDIR /var/lib/pyroscope
+VOLUME /var/lib/pyroscope
+EXPOSE 4040
+USER 65532
+ENTRYPOINT ["/usr/local/bin/pyroscope"]
+CMD ["-usage-stats.enabled=false"]

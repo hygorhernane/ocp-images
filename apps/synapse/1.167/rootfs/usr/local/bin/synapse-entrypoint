@@ -1,0 +1,22 @@
+#!/bin/sh
+# run:      start Synapse with $SYNAPSE_CONFIG (default /data/homeserver.yaml), then /etc/synapse/conf.d (container
+#           settings: listen on all addresses, log to the console) and $SYNAPSE_EXTRA_CONFIG_DIR if set. Later
+#           files override earlier ones, so a ConfigMap or Secret can hold only the keys you change.
+# generate: write /data/homeserver.yaml and a signing key for $SYNAPSE_SERVER_NAME (first start only).
+# Anything else runs as a command (for example: register_new_matrix_user, synapse_port_db).
+set -eu
+cfg=${SYNAPSE_CONFIG:-/data/homeserver.yaml}
+case "${1:-run}" in
+  generate)
+    : "${SYNAPSE_SERVER_NAME:?set SYNAPSE_SERVER_NAME}"
+    if [ -f "$cfg" ]; then echo "synapse: $cfg exists; not generating"; exit 0; fi
+    cd /data
+    exec python -m synapse.app.homeserver --config-path "$cfg" --generate-config \
+      --server-name "$SYNAPSE_SERVER_NAME" --report-stats="${SYNAPSE_REPORT_STATS:-no}" --data-directory /data ;;
+  run)
+    if [ ! -f "$cfg" ] && [ -n "${SYNAPSE_SERVER_NAME:-}" ]; then "$0" generate; fi
+    set -- --config-path "$cfg" --config-path /etc/synapse/conf.d
+    [ -n "${SYNAPSE_EXTRA_CONFIG_DIR:-}" ] && set -- "$@" --config-path "$SYNAPSE_EXTRA_CONFIG_DIR"
+    exec python -m synapse.app.homeserver "$@" ;;
+  *) exec "$@" ;;
+esac

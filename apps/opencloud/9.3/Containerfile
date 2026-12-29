@@ -1,0 +1,46 @@
+# OpenCloud 9.3.0: file storage and sharing without a database.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /etc/opencloud.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip xz unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=9.3.0
+ARG SHA256_AMD64=b481d520b383e8fe2c1cac2cd0e2b08c65a1dddd1be857f89d33b75c70c7897c
+ARG SHA256_ARM64=6583452e32e0e223ebb2595bb60da5e0f01edcc09f042bddcc40cbd77cfbd377
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/opencloud; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/opencloud-eu/opencloud/releases/download/v${APP_VERSION}/opencloud-${APP_VERSION}-linux-amd64" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/opencloud-eu/opencloud/releases/download/v${APP_VERSION}/opencloud-${APP_VERSION}-linux-arm64" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; mv app.dl app/opencloud; \
+    install -m 0755 "app/opencloud" /rootfs/usr/local/bin/opencloud; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/opencloud/ \;; \
+    mkdir -p /rootfs/etc/opencloud /rootfs/var/lib/opencloud; chmod 0775 /rootfs/etc/opencloud /rootfs/var/lib/opencloud
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=9.3.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="opencloud" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="OpenCloud ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="opencloud" version="${APP_VERSION}" release="${REVISION}" \
+      summary="OpenCloud ${APP_VERSION}, file storage and sharing without a database" \
+      description="The OpenCloud release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="OpenCloud ${APP_VERSION}" \
+      io.openshift.tags="opencloud,files,sharing,webdav" \
+      io.openshift.expose-services="9200:http"
+ENV OC_CONFIG_DIR=/etc/opencloud OC_BASE_DATA_PATH=/var/lib/opencloud PROXY_HTTP_ADDR=0.0.0.0:9200 HOME=/tmp TZ=UTC
+VOLUME /etc/opencloud /var/lib/opencloud
+EXPOSE 9200
+USER 65532
+ENTRYPOINT ["/usr/local/bin/opencloud"]
+CMD ["server"]

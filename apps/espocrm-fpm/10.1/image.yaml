@@ -1,0 +1,8 @@
+name: espocrm-fpm
+version: "10.1.10"
+revision: 1
+base: quay.io/hygorhernane/php-fpm:8.5.14
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.espocrm.com
+license: AGPL-3.0-only
+sha256: b8bd9b23fa3b260e22be606b5dd8feb1bd82b7d8693be5646abd2671da898b54   # release

@@ -1,0 +1,8 @@
+name: locust
+version: "2.49.0"
+revision: 1
+base: registry.access.redhat.com/hi/python:3.13   # builder: python:3.13-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://locust.io
+license: MIT
+sha256: 8b8fda01a6332e7d720d2e3e97ba392ec43c6a5ffbc021603cc100439e067748

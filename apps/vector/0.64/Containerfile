@@ -1,0 +1,46 @@
+# Vector 0.64.0: collects, changes and forwards logs and metrics.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /var/lib/vector.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip xz unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=0.64.0
+ARG SHA256_AMD64=1f686cb0a3765cf1603e6520805b8101760307a21d0fe5acc503777e8fda57a3
+ARG SHA256_ARM64=3be6f8185d735d74013403620b11c8abc1af2fa7c7ebf0da4081dc2438922982
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/vector; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/vectordotdev/vector/releases/download/v${APP_VERSION}/vector-${APP_VERSION}-x86_64-unknown-linux-musl.tar.gz" ;; \
+      arm64) XARCH=aarch64; sum=$SHA256_ARM64; url="https://github.com/vectordotdev/vector/releases/download/v${APP_VERSION}/vector-${APP_VERSION}-aarch64-unknown-linux-musl.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/vector-${XARCH}-unknown-linux-musl/bin/vector" /rootfs/usr/local/bin/vector; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/vector/ \;; \
+    mkdir -p /rootfs/var/lib/vector; chmod 0775 /rootfs/var/lib/vector
+COPY rootfs/ /rootfs/
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=0.64.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="vector" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Vector ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MPL-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="vector" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Vector ${APP_VERSION}, collects, changes and forwards logs and metrics" \
+      description="The Vector release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Vector ${APP_VERSION}" \
+      io.openshift.tags="vector,logs,metrics,observability" \
+      io.openshift.expose-services="9598:metrics"
+ENV VECTOR_CONFIG=/etc/vector/vector.yaml HOME=/tmp TZ=UTC
+VOLUME /var/lib/vector
+EXPOSE 9598
+USER 65532
+ENTRYPOINT ["/usr/local/bin/vector"]

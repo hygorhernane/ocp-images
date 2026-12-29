@@ -1,0 +1,9 @@
+name: opa
+version: "1.23.3"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://www.openpolicyagent.org
+license: Apache-2.0
+sha256_amd64: eb9f15fa31dcef64b0becae753dbd3e27ec6fe7641748614d4ea7903af50bd1c   # GitHub release asset digest
+sha256_arm64: 74ebcc877967025eefbf609436ae620470ddb6a504547d577b717c5610fc85c5

@@ -1,0 +1,10 @@
+name: moodle-fpm
+version: "5.3.2"
+revision: 4
+base: quay.io/hygorhernane/php-fpm:8.4.29
+rpms: php-8.4   # Composer runs on these PHP packages (hack/build-rpms.sh apps/php/8.4)
+php: "8.3 to 8.4 (Moodle's PHP policy for 5.3; 8.5 is development only)"
+platforms: [linux/amd64]   # arm64 when the PHP 8.4 packages are built for it
+upstream: https://download.moodle.org/releases/latest/
+license: GPL-3.0-or-later
+sha256: 69ba3599264548129277efa3cc1a728c866d05e6ed67d810b4c04f2986b6d9ce   # from download.moodle.org

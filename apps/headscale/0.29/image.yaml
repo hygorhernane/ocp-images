@@ -1,0 +1,9 @@
+name: headscale
+version: "0.29.9"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://headscale.net
+license: BSD-3-Clause
+sha256_amd64: b40becb5d94675a05fa7ec11a5ccd0c5c92ecaf03aee80afd3b0c05ef1cfe746   # the project's own checksum list
+sha256_arm64: 06a6bd3a64847786bac16c1ee27a9fbd77e9bdeae2341c53b076e32acf30cea9

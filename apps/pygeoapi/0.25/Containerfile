@@ -1,0 +1,54 @@
+# pygeoapi 0.25.0: publishes geographic data with the new OGC API standards (Features, Records, Tiles, Processes, EDR)
+# on Red Hat's hardened Python 3.13. The project's own package (SHA-256 pinned) with fixed versions of the others,
+# served by Gunicorn. No shell, no package manager; runs as any UID with a read-only root.
+ARG PY_RELEASE=3.13
+ARG BASE_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG PY_RELEASE
+ARG APP_VERSION=0.25.0
+ARG APP_SHA256=ff6700a092e6eb7bba8917227f04621d9d99d0ee7938b7a501fbddd31c13e6f0
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 findutils && dnf clean all
+COPY rootfs/ /rootfs-extra/
+RUN set -eux; python${PY_RELEASE} -m venv /opt/venv; /opt/venv/bin/pip install --no-cache-dir --upgrade pip; cd /tmp; \
+    /opt/venv/bin/pip download --no-deps --no-cache-dir "pygeoapi==${APP_VERSION}"; echo "$APP_SHA256  $(ls pygeoapi-*.whl)" | sha256sum -c -; \
+    /opt/venv/bin/pip install --no-cache-dir --only-binary :all: -c /rootfs-extra/usr/share/pygeoapi/constraints.txt ./pygeoapi-*.whl gunicorn "psycopg2-binary" geoalchemy2 "pygeofilter[backend-sqlalchemy]" elasticsearch opensearch-py pandas; \
+    /opt/venv/bin/pip freeze > /opt/venv/requirements.txt; /opt/venv/bin/pip uninstall -y pip; find /opt/venv -name __pycache__ -prune -exec rm -rf {} +; chmod -R a+rX,go-w /opt/venv
+
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install libstdc++ expat; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf; \
+    for p in bash coreutils coreutils-single coreutils-common grep sed findutils gnulib-l10n; do \
+      ! rpm --root /rootfs -q "$p" >/dev/null 2>&1 || rpm --root /rootfs -e --nodeps --noscripts "$p"; \
+    done; cp -a /opt/venv /rootfs/opt/; cp -a /rootfs-extra/. /rootfs/; chmod 0755 /rootfs/usr/local/bin/pygeoapi-entrypoint; mkdir -p /rootfs/etc/pygeoapi
+RUN set -eux; ! find /rootfs \( -path '*/bin/sh' -o -path '*/bin/bash' -o -path '*/bin/dnf*' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=0.25.0
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="pygeoapi" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="pygeoapi ${APP_VERSION} on Red Hat's hardened Python 3.13, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="pygeoapi" version="${APP_VERSION}" release="${REVISION}" \
+      summary="pygeoapi ${APP_VERSION}, publishes geographic data with the OGC API standards" \
+      description="pygeoapi on Red Hat's hardened Python 3.13. No package manager, runs as any UID." \
+      io.k8s.display-name="pygeoapi ${APP_VERSION}" \
+      io.openshift.tags="pygeoapi,maps,gis,ogc,open-data" \
+      io.openshift.expose-services="8080:http"
+ENV PATH=/opt/venv/bin:/usr/local/bin:/usr/bin PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 LANG=C.UTF-8 TZ=UTC HOME=/tmp \
+    PYGEOAPI_CONFIG=/etc/pygeoapi/config.yml PYGEOAPI_OPENAPI=/tmp/openapi.yml PYGEOAPI_ASYNCAPI=/tmp/asyncapi.yml GUNICORN_CMD_ARGS="--bind=0.0.0.0:8080 --workers=2 --worker-tmp-dir=/tmp --access-logfile=-"
+WORKDIR /tmp
+EXPOSE 8080
+USER 65532
+ENTRYPOINT ["/usr/local/bin/pygeoapi-entrypoint"]
+CMD ["gunicorn", "pygeoapi.flask_app:APP"]

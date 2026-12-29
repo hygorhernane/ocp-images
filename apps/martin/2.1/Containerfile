@@ -1,0 +1,46 @@
+# Martin 2.1.0: map tile server for PostGIS, MBTiles and PMTiles.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /tiles.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=2.1.0
+ARG SHA256_AMD64=01e355897713b97436481435efdc24cbfec8fab79d78a6efa605eea1b36069d1
+ARG SHA256_ARM64=87e96a57b3bd37b8d0fadf77e70094bd88f67dbd97f996a5494679b188f02517
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/martin; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/maplibre/martin/releases/download/martin-v${APP_VERSION}/martin-x86_64-unknown-linux-musl.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/maplibre/martin/releases/download/martin-v${APP_VERSION}/martin-aarch64-unknown-linux-musl.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/martin" /rootfs/usr/local/bin/martin; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/martin/ \;; \
+    mkdir -p /rootfs/tiles; chmod 0775 /rootfs/tiles
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=2.1.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="martin" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Martin ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT OR Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="martin" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Martin ${APP_VERSION}, map tile server for PostGIS, MBTiles and PMTiles" \
+      description="The Martin release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Martin ${APP_VERSION}" \
+      io.openshift.tags="martin,maps,tiles,postgis" \
+      io.openshift.expose-services="3000:http"
+ENV HOME=/tmp TZ=UTC
+VOLUME /tiles
+EXPOSE 3000
+USER 65532
+ENTRYPOINT ["/usr/local/bin/martin"]
+CMD ["--listen-addresses", "0.0.0.0:3000"]

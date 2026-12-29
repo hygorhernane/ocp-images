@@ -1,0 +1,12 @@
+name: gotenberg-chromium
+version: "9.18.0"
+revision: 1
+base: registry.access.redhat.com/ubi10/ubi-minimal:latest
+platforms: [linux/amd64, linux/arm64]
+upstream: https://gotenberg.dev
+license: MIT
+commit: 4fa85056e9f222ba2bc136ed637384b35abb6efc   # tag v9.18.0 of github.com/gotenberg/gotenberg
+go: "1.27.5"                                       # go.dev tarballs: amd64 174b28ea..., arm64 6646f0fc... (pinned in the Containerfile)
+tini: "0.19.0"                                     # github.com/krallin/tini tag v0.19.0 archive sha256 0fd35a70...
+chromium: "159.0.8154.112"                         # Chrome for Testing chrome-headless-shell (Chromium licence), sha256 pinned per arch
+fonts: LibreOffice 26.8.4 font package (TDF, signed, sha256 pinned), Noto CJK Sans2.004, Noto Color Emoji v2026-09-24

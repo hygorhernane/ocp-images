@@ -1,0 +1,47 @@
+# Beszel 0.22.0: small monitoring page for servers and containers.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; data in /beszel_data.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip xz unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=0.22.0
+ARG SHA256_AMD64=5d385a58e8a15088934addda65d66ba9833fd7d0fb58af9671cd60bc24439a5c
+ARG SHA256_ARM64=89292308ab721fe4f2fcb203bc997b75b7a2a9b602e5bb5a00d99022eb28173b
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/beszel; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/henrygd/beszel/releases/download/v${APP_VERSION}/beszel_linux_amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/henrygd/beszel/releases/download/v${APP_VERSION}/beszel_linux_arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/beszel" /rootfs/usr/local/bin/beszel; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/beszel/ \;; \
+    mkdir -p /rootfs/beszel_data; chmod 0775 /rootfs/beszel_data
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=0.22.0
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="beszel" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Beszel ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="beszel" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Beszel ${APP_VERSION}, small monitoring page for servers and containers" \
+      description="The Beszel release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Beszel ${APP_VERSION}" \
+      io.openshift.tags="beszel,monitoring,servers" \
+      io.openshift.expose-services="8090:http"
+ENV HOME=/tmp TZ=UTC
+WORKDIR /
+VOLUME /beszel_data
+EXPOSE 8090
+USER 65532
+ENTRYPOINT ["/usr/local/bin/beszel"]
+CMD ["serve", "--http=0.0.0.0:8090"]

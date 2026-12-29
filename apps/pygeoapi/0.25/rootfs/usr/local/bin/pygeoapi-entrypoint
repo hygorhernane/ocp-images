@@ -1,0 +1,9 @@
+#!/opt/venv/bin/python
+# Writes the API description that pygeoapi reads at the start, then runs the command.
+import os, subprocess, sys
+e = os.environ; e.setdefault('PYGEOAPI_URL', 'http://localhost:8080')
+if not os.path.exists(e['PYGEOAPI_CONFIG']): e['PYGEOAPI_CONFIG'] = '/usr/share/pygeoapi/config.yml'
+if len(sys.argv) > 1 and sys.argv[1] == 'gunicorn':
+    subprocess.run(['pygeoapi', 'openapi', 'generate', e['PYGEOAPI_CONFIG'], '--output-file', e['PYGEOAPI_OPENAPI']], check=True)
+    if subprocess.run(['pygeoapi', 'asyncapi', 'generate', e['PYGEOAPI_CONFIG'], '--output-file', e['PYGEOAPI_ASYNCAPI']], stderr=subprocess.DEVNULL).returncode: e.pop('PYGEOAPI_ASYNCAPI')
+os.execvp(sys.argv[1], sys.argv[1:])

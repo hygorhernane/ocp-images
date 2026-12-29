@@ -1,0 +1,44 @@
+# freshrss-fpm: FreshRSS (RSS and Atom reader) on our hardened php-fpm 8.5 (Red Hat Hardened Images: no shell, no
+# package manager). Serves FastCGI on port 9000; the generic nginx image is the web front (nginx-site.conf). The code
+# is read-only; data in /var/freshrss (a volume).
+ARG BASE_IMAGE=quay.io/hygorhernane/php-fpm:8.5.14
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+ARG APP_VERSION
+ARG APP_SHA256
+RUN microdnf -y install tar gzip findutils && microdnf clean all
+RUN set -eux; \
+    test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; exit 1; }; \
+    curl -fsSL -o /tmp/app.dl "https://github.com/FreshRSS/FreshRSS/archive/refs/tags/${APP_VERSION}.tar.gz"; echo "${APP_SHA256}  /tmp/app.dl" | sha256sum -c -; \
+    mkdir -p /src/app /out/usr/share/freshrss /out/var; cd /src/app; \
+    tar -xzf /tmp/app.dl --strip-components=1; mv data /out/usr/share/freshrss/data; \
+    rm -rf Docker docs tests .github .devcontainer eslint.config.js lychee.toml Makefile package*.json phpcs.xml phpstan* phpunit.xml svgo.config.mjs AGENTS.md; \
+    install -d -m 2775 /out/var/freshrss; chmod -R u=rwX,g=rX,o=rX /src/app /out/usr/share/freshrss
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION
+ARG REVISION=1
+COPY --from=fetch --chown=0:0 /src/app/ /var/www/html/
+COPY --from=fetch --chown=0:0 /out/usr/share/freshrss/ /usr/share/freshrss/
+COPY rootfs/ /
+# The base has no shell: the data folder is made in the build stage and copied in (group 0, group-writable).
+COPY --from=fetch --chown=65532:0 /out/var/ /var/
+USER 65532
+
+LABEL org.opencontainers.image.title="freshrss-fpm" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="FreshRSS ${APP_VERSION} (PHP-FPM) for OpenShift and Kubernetes" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="freshrss-fpm" version="${APP_VERSION}" release="${REVISION}" \
+      summary="FreshRSS ${APP_VERSION}, RSS and Atom reader" \
+      description="FreshRSS ${APP_VERSION} on hardened PHP-FPM 8.5 (no shell, no package manager). Code read-only; data in /var/freshrss." \
+      io.k8s.display-name="FreshRSS ${APP_VERSION} (PHP-FPM)" \
+      io.openshift.expose-services="9000:fastcgi" \
+      io.openshift.tags="freshrss,rss,php"
+
+ENV DATA_PATH=/var/freshrss/data THIRDPARTY_EXTENSIONS_PATH=/var/freshrss/extensions COPY_LOG_TO_SYSLOG=On COPY_SYSLOG_TO_STDERR=On
+VOLUME /var/freshrss
+ENTRYPOINT ["/usr/local/bin/freshrss-entrypoint"]
+CMD ["/usr/sbin/php-fpm", "--nodaemonize", "--fpm-config", "/etc/php-fpm.conf"]

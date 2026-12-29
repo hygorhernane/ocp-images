@@ -1,0 +1,43 @@
+# postgres_exporter 0.21.1: Prometheus metrics of PostgreSQL.
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; keeps nothing on disk.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=0.21.1
+ARG SHA256_AMD64=02f316da4e9e409749d6f3b25102d3561cb408023110f3653f6514548926ff0c
+ARG SHA256_ARM64=a52fb28b0ae9975b75fb7eb55458941a5960ff05b16d9375816f9c7266c89828
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/postgres-exporter; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/prometheus-community/postgres_exporter/releases/download/v${APP_VERSION}/postgres_exporter-${APP_VERSION}.linux-amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/prometheus-community/postgres_exporter/releases/download/v${APP_VERSION}/postgres_exporter-${APP_VERSION}.linux-arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/postgres_exporter-${APP_VERSION}.linux-${TARGETARCH}/postgres_exporter" /rootfs/usr/local/bin/postgres_exporter; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/postgres-exporter/ \;
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=0.21.1
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="postgres-exporter" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="postgres_exporter ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="postgres-exporter" version="${APP_VERSION}" release="${REVISION}" \
+      summary="postgres_exporter ${APP_VERSION}, Prometheus metrics of PostgreSQL" \
+      description="The postgres_exporter release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="postgres_exporter ${APP_VERSION}" \
+      io.openshift.tags="postgresql,prometheus,exporter" \
+      io.openshift.expose-services="9187:metrics"
+ENV HOME=/tmp TZ=UTC
+EXPOSE 9187
+USER 65532
+ENTRYPOINT ["/usr/local/bin/postgres_exporter"]

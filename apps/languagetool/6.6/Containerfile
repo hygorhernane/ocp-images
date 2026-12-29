@@ -1,0 +1,46 @@
+# LanguageTool 6.6: checks spelling and grammar in 30 languages.
+# The project's own release (SHA-256 pinned) on Red Hat's hardened OpenJDK 21. Adds only the C++ library it needs.
+# No shell, no package manager. Runs as any UID with a read-only root.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=6.6
+ARG APP_SHA256=53600506b399bb5ffe1e4c8dec794fd378212f14aaf38ccef9b6f89314d11631
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      libstdc++; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf* /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
+    curl -fsSL -o app.dl "https://languagetool.org/download/LanguageTool-${APP_VERSION}.zip"; echo "$APP_SHA256  app.dl" | sha256sum -c -; \
+    unzip -q app.dl; mv LanguageTool-* /rootfs/opt/languagetool; rm -f /rootfs/opt/languagetool/*.bat /rootfs/opt/languagetool/*.sh /rootfs/opt/languagetool/languagetool.jar; chmod -R a+rX,go-w /rootfs/opt/languagetool
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=6.6
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="languagetool" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="LanguageTool ${APP_VERSION} on Red Hat's hardened OpenJDK 21, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="LGPL-2.1-or-later" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="languagetool" version="${APP_VERSION}" release="${REVISION}" \
+      summary="LanguageTool ${APP_VERSION}, checks spelling and grammar in 30 languages" \
+      description="LanguageTool on Red Hat's hardened OpenJDK 21. No package manager, runs as any UID." \
+      io.k8s.display-name="LanguageTool ${APP_VERSION}" \
+      io.openshift.tags="languagetool,spelling,grammar,writing" \
+      io.openshift.expose-services="8010:http"
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC JAVA_HOME=/usr/lib/jvm/java-21-openjdk PATH=/usr/local/bin:/usr/bin
+WORKDIR /opt/languagetool
+EXPOSE 8010
+USER 65532
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=70", "-Djava.io.tmpdir=/tmp", "-cp", "/opt/languagetool/languagetool-server.jar", "org.languagetool.server.HTTPServer"]
+CMD ["--port", "8010", "--public", "--allow-origin", "*"]

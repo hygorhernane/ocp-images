@@ -1,0 +1,8 @@
+name: superset
+version: "6.1.0"
+revision: 2
+base: registry.access.redhat.com/hi/python:3.12   # Red Hat Hardened Images; builder: 3.12-builder (Superset 6.1 supports Python 3.10-3.12)
+platforms: [linux/amd64, linux/arm64]
+upstream: https://superset.apache.org
+license: Apache-2.0
+constraints: https://raw.githubusercontent.com/apache/superset/6.1.0/requirements/base.txt   # copied into the image

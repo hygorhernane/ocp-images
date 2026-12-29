@@ -1,0 +1,49 @@
+#!/bin/bash
+# Starts coolwsd for containers: TLS off (the Route or ingress terminates it), no capabilities, writable paths in /tmp.
+#   COOL_WOPI_HOSTS        WOPI hosts allowed to open documents, regex, comma separated (e.g. https://cloud\.example\.com)
+#   COOL_SERVER_NAME       public host name of this server, when it differs from the request's Host
+#   COOL_ADMIN_USER, COOL_ADMIN_PASSWORD (or _FILE)   admin console login; console disabled when unset
+#   COOL_PROOF_KEY_FILE    PEM RSA private key for WOPI proof (mount the same Secret in every replica); generated if unset
+#   COOL_LOG_LEVEL         default warning
+#   COOL_EXTRA_PARAMS      more --o:key=value options
+set -eu
+fromfile() { local v="$1" f="${1}_FILE"; if [ -n "${!f:-}" ]; then export "$v"="$(cat "${!f}")"; fi; }
+fromfile COOL_ADMIN_PASSWORD
+
+T=/tmp/cool; mkdir -p "$T/child-roots" "$T/cache" "$T/systemplate-dynamic/etc"
+uid=$(id -u); gid=$(id -g)
+# Map whatever UID OpenShift gives to the "cool" user, as Collabora's own container does: the forkit refuses any
+# other user name (runtimes may add their own passwd entry for the UID, so check the name, not the entry).
+if [ "$(id -un 2>/dev/null)" != cool ]; then
+  { echo "cool:x:${uid}:${gid}::/opt/cool:/sbin/nologin"; grep -v -e '^cool:' -e "^[^:]*:[^:]*:${uid}:" /etc/passwd; } > "$T/passwd"
+  export NSS_WRAPPER_PASSWD="$T/passwd" NSS_WRAPPER_GROUP=/etc/group LD_PRELOAD=libnss_wrapper.so
+fi
+
+if [ -n "${COOL_PROOF_KEY_FILE:-}" ]; then
+  install -m 0600 "$COOL_PROOF_KEY_FILE" "$T/proof_key"
+elif [ ! -s "$T/proof_key" ]; then
+  openssl genrsa -traditional -out "$T/proof_key" 2048 2>/dev/null; chmod 0600 "$T/proof_key"
+  echo "collabora: generated a WOPI proof key for this pod; set COOL_PROOF_KEY_FILE so all replicas share one" >&2
+fi
+openssl rsa -in "$T/proof_key" -RSAPublicKey_out -out "$T/proof_key.pub" 2>/dev/null
+
+args=(--o:ssl.enable=false --o:ssl.termination=true
+      --o:security.capabilities=false --o:mount_namespaces=false --o:mount_jail_tree=false
+      --o:sys_template_path=/opt/cool/systemplate --o:child_root_path="$T/child-roots"
+      --o:cache_files.path="$T/cache" --o:file_server_root_path=/usr/share/coolwsd
+      --o:logging.color=false --o:logging.level="${COOL_LOG_LEVEL:-warning}" --o:stop_on_config_change=false)
+i=0
+IFS=',' read -r -a hosts <<< "${COOL_WOPI_HOSTS:-}"
+for h in "${hosts[@]}"; do
+  [ -n "$h" ] || continue; i=$((i + 1))
+  args+=("--o:storage.wopi.alias_groups[@mode]=groups" "--o:storage.wopi.alias_groups.group[$((i - 1))].host=$h"
+         "--o:storage.wopi.alias_groups.group[$((i - 1))].host[@allow]=true")
+done
+[ -n "${COOL_SERVER_NAME:-}" ] && args+=("--o:server_name=$COOL_SERVER_NAME")
+if [ -n "${COOL_ADMIN_USER:-}" ] && [ -n "${COOL_ADMIN_PASSWORD:-}" ]; then
+  args+=("--o:admin_console.enable=true" "--o:admin_console.username=$COOL_ADMIN_USER" "--o:admin_console.password=$COOL_ADMIN_PASSWORD")
+else
+  args+=("--o:admin_console.enable=false")
+fi
+# shellcheck disable=SC2086
+exec /usr/bin/coolwsd "${args[@]}" ${COOL_EXTRA_PARAMS:-} "$@"

@@ -1,0 +1,8 @@
+name: verdaccio
+version: "7.2.1"
+revision: 1
+base: registry.access.redhat.com/hi/nodejs:24   # builder: 24-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://verdaccio.org
+license: MIT
+integrity: sha512-dvgkkIKj2UYKazrUniQzXwamRR9Imgne25CBgJZjG3oyYqFv+JhrNTP0vlLeKAZXg+CBckF3xoBLIUeMg46nzw==

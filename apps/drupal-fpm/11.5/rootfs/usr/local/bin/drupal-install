@@ -1,0 +1,48 @@
+#!/usr/bin/php
+<?php
+// Installs Drupal into the configured database without a shell: calls Drupal's own installer, the same function
+// `drush site:install` uses (Drush itself first runs shell commands to empty the database, which this image has none
+// for). The database must exist and be empty. Settings: DRUPAL_PROFILE (standard), DRUPAL_SITE_NAME, DRUPAL_SITE_MAIL,
+// DRUPAL_ADMIN_USER (admin), DRUPAL_ADMIN_PASSWORD (or _FILE), DRUPAL_ADMIN_MAIL, DRUPAL_LANGCODE (en),
+// DRUPAL_RECIPE (a recipe folder instead of a profile, e.g. core/recipes/standard).
+umask(0002);
+function env_or(string $name, ?string $default = null): ?string {
+    $file = getenv($name . '_FILE');
+    if ($file !== false && $file !== '') { return rtrim((string) file_get_contents($file), "\r\n"); }
+    $v = getenv($name);
+    return ($v === false || $v === '') ? $default : $v;
+}
+$pass = env_or('DRUPAL_ADMIN_PASSWORD');
+if ($pass === null) { fwrite(STDERR, "DRUPAL_ADMIN_PASSWORD (or DRUPAL_ADMIN_PASSWORD_FILE) is required\n"); exit(2); }
+$mail = env_or('DRUPAL_SITE_MAIL', 'admin@example.com');
+chdir('/var/www/html/web');
+$_SERVER += ['HTTP_HOST' => 'localhost', 'SCRIPT_NAME' => '/index.php', 'REMOTE_ADDR' => '127.0.0.1', 'REQUEST_METHOD' => 'GET', 'SERVER_SOFTWARE' => null];
+$autoloader = require 'autoload.php';
+require_once 'core/includes/install.core.inc';
+$settings = [
+    'parameters' => ['profile' => env_or('DRUPAL_PROFILE', 'standard'), 'langcode' => env_or('DRUPAL_LANGCODE', 'en')],
+    'forms' => [
+        'install_configure_form' => [
+            'site_name' => env_or('DRUPAL_SITE_NAME', 'Drupal'),
+            'site_mail' => $mail,
+            'account' => ['name' => env_or('DRUPAL_ADMIN_USER', 'admin'), 'mail' => env_or('DRUPAL_ADMIN_MAIL', $mail),
+                          'pass' => ['pass1' => $pass, 'pass2' => $pass]],
+            'enable_update_status_module' => true,
+            'enable_update_status_emails' => false,
+        ],
+    ],
+];
+if ($recipe = env_or('DRUPAL_RECIPE')) { $settings['parameters']['recipe'] = $recipe; $settings['parameters']['profile'] = ''; }
+try {
+    install_drupal($autoloader, $settings);
+} catch (\Drupal\Core\Installer\Exception\AlreadyInstalledException $e) {
+    echo "Drupal is already installed\n"; exit(0);
+}
+// With a recipe, Drupal's installer leaves the texts in English: the profiles turn the translation module on, recipes do not.
+if ($recipe && $settings['parameters']['langcode'] !== 'en') {
+    foreach ([['pm:install', 'locale'], ['locale:check'], ['locale:update'], ['cache:rebuild']] as $args) {
+        $p = proc_open(['/usr/bin/php', '/var/www/html/vendor/drush/drush/drush.php', '--root=/var/www/html/web', '--no-interaction', '--no-ansi', ...$args], [['file', '/dev/null', 'r'], STDOUT, STDERR], $pipes);
+        if (($rc = proc_close($p)) !== 0) { fwrite(STDERR, "drush {$args[0]} ended with code $rc: the texts are not translated\n"); exit(1); }
+    }
+}
+echo "Drupal installed\n";

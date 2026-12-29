@@ -1,0 +1,30 @@
+#!/bin/bash
+# Writes CKAN's config to $CKAN_INI (in /tmp) from the built-in template, then runs the command.
+# CKAN reads its main settings from the environment itself: CKAN_SQLALCHEMY_URL, CKAN_SOLR_URL, CKAN_REDIS_URL,
+# CKAN_SITE_URL, CKAN_SITE_ID, CKAN_STORAGE_PATH, CKAN_SMTP_*, CKAN_DATASTORE_*_URL, CKAN_MAX_UPLOAD_SIZE_MB.
+# Added here:
+#   CKAN_SECRET_KEY        secret for sessions and API tokens (required); also CKAN_SECRET_KEY_FILE
+#   CKAN_PLUGINS           ckan.plugins (default: activity)
+#   CKAN_SITE_TITLE, CKAN_LOCALE_DEFAULT
+#   CKAN_CONFIG_EXTRA      more "option = value" lines, one per line
+# Any VAR_FILE variable above is read from that file (Secrets). "ckan ..." commands get -c $CKAN_INI added.
+set -euo pipefail
+for v in CKAN_SECRET_KEY CKAN_SQLALCHEMY_URL CKAN_REDIS_URL CKAN_SMTP_PASSWORD CKAN_SOLR_PASSWORD; do
+  f="${v}_FILE"; if [ -n "${!f:-}" ]; then export "$v=$(cat "${!f}")"; fi
+done
+: "${CKAN_SECRET_KEY:?CKAN_SECRET_KEY (or CKAN_SECRET_KEY_FILE) is required}"
+mkdir -p "$(dirname "$CKAN_INI")"
+cp /opt/ckan/ckan.ini.dist "$CKAN_INI"
+set_opt() { ckan config-tool "$CKAN_INI" "$1=$2" >/dev/null; }
+set_opt SECRET_KEY "$CKAN_SECRET_KEY"
+set_opt ckan.plugins "${CKAN_PLUGINS:-activity}"
+set_opt ckan.storage_path "$CKAN_STORAGE_PATH"
+set_opt ckan.webassets.path "/tmp/ckan/webassets"
+[ -n "${CKAN_SITE_TITLE:-}" ] && set_opt ckan.site_title "$CKAN_SITE_TITLE"
+[ -n "${CKAN_LOCALE_DEFAULT:-}" ] && set_opt ckan.locale_default "$CKAN_LOCALE_DEFAULT"
+if [ -n "${CKAN_CONFIG_EXTRA:-}" ]; then
+  while IFS= read -r line; do [ -n "$line" ] && ckan config-tool "$CKAN_INI" "$(echo "$line" | sed 's/ *= */=/')" >/dev/null; done <<< "$CKAN_CONFIG_EXTRA"
+fi
+unset CKAN_SECRET_KEY
+if [ "${1:-}" = ckan ]; then shift; exec ckan -c "$CKAN_INI" "$@"; fi
+exec "$@"

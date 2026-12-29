@@ -1,0 +1,61 @@
+# superset: Apache Superset 6.1 (data exploration and dashboards) on Red Hat's hardened Python 3.12 (Red Hat Hardened
+# Images). Installed from PyPI (the release wheel includes the built web front end) with Superset's own lock file
+# (requirements/base.txt at the release tag) as constraints, plus the PostgreSQL driver. Settings from environment
+# variables (rootfs/etc/superset/superset_config.py). No shell, no package manager; runs as any UID.
+ARG PY_RELEASE=3.12
+ARG BASE_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG PY_RELEASE
+ARG APP_VERSION=6.1.0
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 gcc gcc-c++ "python${PY_RELEASE}-devel-$(rpm -q --qf %{version} python${PY_RELEASE})" libpq-devel && dnf clean all
+RUN set -eux; python${PY_RELEASE} -m venv /opt/superset-venv; \
+    /opt/superset-venv/bin/pip install --no-cache-dir --upgrade pip; \
+    curl -fsSL "https://raw.githubusercontent.com/apache/superset/${APP_VERSION}/requirements/base.txt" | grep -vE '^\s*-e |^\s*#|^\s*$' | sed 's/\s*#.*//' > /tmp/constraints.txt; \
+    /opt/superset-venv/bin/pip install --no-cache-dir "apache-superset[postgres]==${APP_VERSION}" gunicorn --constraint /tmp/constraints.txt; \
+    /opt/superset-venv/bin/pip uninstall -y pip; \
+    find /opt/superset-venv -name '__pycache__' -prune -exec rm -rf {} +; \
+    cp /tmp/constraints.txt /opt/superset-venv/constraints.txt
+
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install libpq libstdc++; \
+    dnf -y --installroot=/rootfs clean all; \
+    for p in bash coreutils coreutils-single coreutils-common grep sed findutils gnulib-l10n; do \
+      ! rpm --root /rootfs -q "$p" >/dev/null 2>&1 || rpm --root /rootfs -e --nodeps --noscripts "$p"; \
+    done; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf; \
+    cp -a /opt/superset-venv /rootfs/opt/superset-venv; \
+    mkdir -p /rootfs/var/lib/superset; chgrp 0 /rootfs/var/lib/superset; chmod 0775 /rootfs/var/lib/superset
+COPY rootfs/ /rootfs/
+RUN set -eux; \
+    SUPERSET_SECRET_KEY=build-check SUPERSET_CONFIG_PATH=/etc/superset/superset_config.py chroot /rootfs /opt/superset-venv/bin/python -c "import superset, psycopg2, gunicorn; print(superset.__name__)"; \
+    ! find /rootfs \( -path '*/bin/sh' -o -path '*/bin/bash' -o -path '*/bin/dnf*' -o -path '*/bin/microdnf' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=6.1.0
+ARG REVISION=2
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="superset" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Apache Superset ${APP_VERSION} on Red Hat's hardened Python 3.12" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="superset" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Apache Superset ${APP_VERSION}, data exploration and dashboards" \
+      description="Apache Superset ${APP_VERSION} with the PostgreSQL driver on Red Hat Hardened Images Python 3.12. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Apache Superset ${APP_VERSION}" \
+      io.openshift.tags="superset,apache,bi,dashboards" \
+      io.openshift.expose-services="8088:http"
+ENV PATH=/opt/superset-venv/bin:/usr/local/bin:/usr/bin SUPERSET_CONFIG_PATH=/etc/superset/superset_config.py \
+    SUPERSET_HOME=/var/lib/superset HOME=/var/lib/superset FLASK_APP=superset.app:create_app() PYTHONUNBUFFERED=1 LANG=C.UTF-8 TZ=UTC
+WORKDIR /var/lib/superset
+EXPOSE 8088
+USER 65532
+ENTRYPOINT []
+CMD ["gunicorn", "--bind", "0.0.0.0:8088", "--workers", "2", "--worker-class", "gthread", "--threads", "8", "--timeout", "120", "--access-logfile", "-", "superset.app:create_app()"]

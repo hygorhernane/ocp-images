@@ -1,0 +1,13 @@
+<clickhouse>
+    <!-- The default user can log in from other pods, but only with the password in CLICKHOUSE_PASSWORD: the server does not start without it. -->
+    <users>
+        <default>
+            <password remove="1"/>
+            <password from_env="CLICKHOUSE_PASSWORD"/>
+            <networks>
+                <ip>::/0</ip>
+            </networks>
+            <access_management>1</access_management>
+        </default>
+    </users>
+</clickhouse>

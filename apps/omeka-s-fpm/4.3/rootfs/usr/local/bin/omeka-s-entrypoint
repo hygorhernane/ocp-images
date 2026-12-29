@@ -1,0 +1,52 @@
+#!/usr/bin/php
+<?php
+// Kubernetes adds <SERVICE>_PORT=tcp://<ip>:<port> for every Service in the namespace ("service links"). A Service
+// named like one of the settings (db -> DB_PORT) would override it, so drop exactly those variables: a tcp:// value
+// whose <NAME>_PORT_<port>_TCP partner Kubernetes sets with it.
+function oc_clean_env(): array {
+    $env = getenv();
+    foreach ($env as $k => $v) {
+        if (str_ends_with($k, '_PORT') && preg_match('#^(tcp|udp|sctp)://[0-9A-Fa-f.:\[\]]+:([0-9]+)$#', $v, $m)
+            && isset($env[$k . '_' . $m[2] . '_' . strtoupper($m[1])])) {
+            unset($env[$k]);
+        }
+    }
+    return $env;
+}
+umask(0002);   // new files and folders group-writable: OpenShift runs us as a random UID in group 0
+// Copy the image's files to the data volume; existing files stay, unless $overwrite (files the app owns, not the user).
+function seed(string $src, string $dst, bool $overwrite = false): void {
+    if (!is_dir($dst)) { mkdir($dst, 0775, true); }
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($src, FilesystemIterator::SKIP_DOTS),
+                                        RecursiveIteratorIterator::SELF_FIRST);
+    foreach ($it as $f) {
+        $to = $dst . '/' . substr($f->getPathname(), strlen($src) + 1);
+        if ($f->isDir()) { if (!is_dir($to)) { mkdir($to, 0775, true); } }
+        elseif (!file_exists($to) || ($overwrite && md5_file($to) !== md5_file($f->getPathname()))) {
+            copy($f->getPathname(), "$to.new-" . getmypid()) && rename("$to.new-" . getmypid(), $to);   // whole files only, also with several pods
+        }
+    }
+}
+foreach (['files', 'modules'] as $d) { seed("/usr/share/omeka-s/$d", "/var/omeka-s/$d"); }
+seed('/usr/share/omeka-s/themes', '/var/omeka-s/themes', true);   // Omeka's default theme follows the image; your own themes stay
+if (!is_dir('/var/omeka-s/logs')) { mkdir('/var/omeka-s/logs', 0775, true); }
+$ini = '';
+foreach (['user' => 'DB_USER', 'password' => 'DB_PASSWORD', 'dbname' => 'DB_NAME', 'host' => 'DB_HOST', 'port' => 'DB_PORT'] as $k => $var) {
+    $v = getenv($var) ?: ($k === 'port' ? '3306' : '');
+    if ($k === 'port' && !ctype_digit($v)) { $v = '3306'; }   // the address Kubernetes sets for a Service called "db"
+    if ($v === '') { fwrite(STDERR, "$var is required\n"); exit(2); }
+    if (strpbrk($v, "\"\n") !== false) { fwrite(STDERR, "$var must not contain a double quote\n"); exit(2); }
+    $ini .= "$k = \"" . str_replace('\\', '\\\\', $v) . "\"\n";
+}
+$um = umask(0077); file_put_contents('/tmp/omeka-database.ini', $ini); umask($um);
+// Replace this process with the command (no shell in the image).
+$cmd = array_slice($argv, 1);
+$bin = $cmd[0] ?? '';
+if ($bin !== '' && $bin[0] !== '/') {
+    foreach (explode(':', getenv('PATH') ?: '/usr/local/bin:/usr/bin:/usr/sbin') as $dir) {
+        if (is_executable("$dir/$bin")) { $bin = "$dir/$bin"; break; }
+    }
+}
+pcntl_exec($bin, array_slice($cmd, 1), oc_clean_env());
+fwrite(STDERR, 'cannot run: ' . ($cmd[0] ?? '(none)') . "\n");
+exit(127);

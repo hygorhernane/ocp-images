@@ -1,0 +1,44 @@
+# OpenFGA 1.23.1: fine-grained authorization server (Zanzibar model).
+# The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
+# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# root; keeps nothing on disk.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+
+FROM ${BUILDER_IMAGE} AS fetch
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 tar gzip unzip findutils && dnf clean all
+ARG TARGETARCH=amd64
+ARG APP_VERSION=1.23.1
+ARG SHA256_AMD64=57a3d933d4b1545279b5a5503acc72a45de90a68f915745b8a4e27d4f7f97545
+ARG SHA256_ARM64=ba8f9334950fb37e598f8ef54abae7c2eb273bdccd2110ce54e53f71b0c06474
+RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/openfga; cd /tmp; \
+    case "$TARGETARCH" in \
+      amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://github.com/openfga/openfga/releases/download/v${APP_VERSION}/openfga_${APP_VERSION}_linux_amd64.tar.gz" ;; \
+      arm64) XARCH=arm64; sum=$SHA256_ARM64; url="https://github.com/openfga/openfga/releases/download/v${APP_VERSION}/openfga_${APP_VERSION}_linux_arm64.tar.gz" ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o app.dl "$url"; echo "$sum  app.dl" | sha256sum -c -; tar -xzf app.dl -C app; \
+    install -m 0755 "app/openfga" /rootfs/usr/local/bin/openfga; \
+    find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/openfga/ \;
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=1.23.1
+ARG REVISION=1
+COPY --from=fetch /rootfs/ /
+LABEL org.opencontainers.image.title="openfga" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="OpenFGA ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="openfga" version="${APP_VERSION}" release="${REVISION}" \
+      summary="OpenFGA ${APP_VERSION}, fine-grained authorization server (Zanzibar model)" \
+      description="The OpenFGA release program on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="OpenFGA ${APP_VERSION}" \
+      io.openshift.tags="openfga,authorization,security" \
+      io.openshift.expose-services="8080:http,8081:grpc,2112:metrics"
+ENV OPENFGA_PLAYGROUND_ENABLED=false OPENFGA_LOG_FORMAT=json HOME=/tmp TZ=UTC
+EXPOSE 8080 8081 2112
+USER 65532
+ENTRYPOINT ["/usr/local/bin/openfga"]
+CMD ["run"]

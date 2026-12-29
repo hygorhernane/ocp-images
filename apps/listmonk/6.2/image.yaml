@@ -1,0 +1,9 @@
+name: listmonk
+version: "6.2.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://listmonk.app
+license: AGPL-3.0-or-later
+sha256_amd64: ce78c89d8aac0df3ffe0e110b008e7bb5dae13e6ad0c57b43aa7094971e8698e   # the project's own checksum list
+sha256_arm64: 7e8f77dcdd2caf83b4b7774ecc44de7cea6852596084a4a2b5aab15464a45549

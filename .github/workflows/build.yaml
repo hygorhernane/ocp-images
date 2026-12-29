@@ -1,13 +1,8 @@
 name: Build images
 
+# Manual for now: automatic builds on push and the weekly rebuild are turned on once the Quay account and its
+# secrets (QUAY_USERNAME, QUAY_PASSWORD) are set up.
 on:
-  pull_request:
-    paths: ["apps/**"]
-  push:
-    branches: [main]
-    paths: ["apps/**"]
-  schedule:
-    - cron: "17 4 * * 1"   # weekly rebuild for base image fixes
   workflow_dispatch:
 
 permissions:
@@ -69,6 +64,7 @@ jobs:
           echo "version=$(y version)" >> "$GITHUB_OUTPUT"
           echo "revision=$(y revision)" >> "$GITHUB_OUTPUT"
           echo "base=$(y base)" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(python3 -c "import yaml; print(yaml.safe_load(open('$d/image.yaml')).get('sha256',''))")" >> "$GITHUB_OUTPUT"
           echo "platforms=$(python3 -c "import yaml; print(','.join(yaml.safe_load(open('$d/image.yaml'))['platforms']))")" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@v3
       - name: Build
@@ -84,6 +80,7 @@ jobs:
             BASE_IMAGE=${{ steps.meta.outputs.base }}
             APP_VERSION=${{ steps.meta.outputs.version }}
             REVISION=${{ steps.meta.outputs.revision }}
+            APP_SHA256=${{ steps.meta.outputs.sha256 }}
           oci: true
       - name: Run like OpenShift (random UID, no capabilities, read-only root)
         run: |
