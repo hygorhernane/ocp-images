@@ -4,8 +4,9 @@ Free, open container images for complex applications, built on **Red Hat Hardene
 runtime, and on **Red Hat Universal Base Images** (UBI) for the few that need more. Made to run on **OpenShift** without extra
 permissions. They are the images used by the Helm charts in [hygorhernane/ocp-charts](https://github.com/hygorhernane/ocp-charts).
 
-> **Status:** the build files of all images are here and tested, on Podman and on OpenShift. The ready-made images are
-> not on Quay yet, and they are not scanned or signed yet. Until then, build them yourself, bases first,
+> **Status:** the build files of all images are here and tested, on Podman and on OpenShift. The images that
+> the charts use are ready-made on [quay.io/hygorhernane](https://quay.io/user/hygorhernane); they are not signed yet. Build the
+> others yourself, bases first,
 > for example `hack/build-all.py php/8.5 php-fpm/8.5 matomo-fpm/6.0`; they end up in Podman as `localhost/ocp/<image>`.
 
 - **Runs as any UID.** Non-root, group 0 owns writable paths, so OpenShift's random UIDs (`restricted-v2`) just
@@ -34,11 +35,11 @@ See [CHANGELOG.md](CHANGELOG.md) for every image, its version and base, and what
 
 ## Use
 
-Once the images are published:
+For the images that the charts use:
 
 ```sh
 podman pull quay.io/hygorhernane/<image>:<version>
-# verify the signature
+# once they are signed
 cosign verify quay.io/hygorhernane/<image>:<version> \
   --certificate-identity-regexp 'https://github.com/hygorhernane/ocp-images/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
