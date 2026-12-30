@@ -1,6 +1,6 @@
 # InfluxDB 2.10.3: time series database, version 2 with web page and Flux.
 # The project's own release program (checksum pinned per architecture) on Red Hat's empty hardened base
-# (hi/static: certificates and time zones only). No shell, no package manager. Runs as any UID with a read-only
+# (hi/static: certificates and time zones only), with the project's command line tool influx (backup, restore, tokens). No shell, no package manager. Runs as any UID with a read-only
 # root; data in /var/lib/influxdb2.
 ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
 ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
@@ -12,6 +12,9 @@ ARG TARGETARCH=amd64
 ARG APP_VERSION=2.10.3
 ARG SHA256_AMD64=23fad842c73629871a706b73a2641e5025d10f48b31a5330137beb055953105c
 ARG SHA256_ARM64=cd9cf675e0465771038b1bb4ca392777b5b46c0a179904a02dca6efa7e70de44
+ARG CLI_VERSION=2.9.1
+ARG CLI_SHA256_AMD64=8501ea75d1d48e9c2574d5bf8d24efa4238f23dd1b6dce65ba60be850f2f4b63
+ARG CLI_SHA256_ARM64=d75e864d3773fc6d8fdcb1b511405b333eb3f42ff76958006fe474b339173d4c
 RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses/influxdb; cd /tmp; \
     case "$TARGETARCH" in \
       amd64) XARCH=x86_64; sum=$SHA256_AMD64; url="https://dl.influxdata.com/influxdb/releases/influxdb2-${APP_VERSION}_linux_amd64.tar.gz" ;; \
@@ -21,10 +24,13 @@ RUN set -eux; mkdir -p /tmp/app /rootfs/usr/local/bin /rootfs/usr/share/licenses
     install -m 0755 "app/influxdb2-${APP_VERSION}/influxd" /rootfs/usr/local/bin/influxd; \
     find app -maxdepth 2 \( -name 'LICENSE*' -o -name 'NOTICE*' \) -exec cp {} /rootfs/usr/share/licenses/influxdb/ \;; \
     mkdir -p /rootfs/var/lib/influxdb2; chmod 0775 /rootfs/var/lib/influxdb2
+RUN set -eux; cd /tmp; case "$TARGETARCH" in amd64) sum=$CLI_SHA256_AMD64 ;; arm64) sum=$CLI_SHA256_ARM64 ;; esac; \
+    curl -fsSL -o cli.dl "https://dl.influxdata.com/influxdb/releases/influxdb2-client-${CLI_VERSION}-linux-${TARGETARCH}.tar.gz"; echo "$sum  cli.dl" | sha256sum -c -; \
+    mkdir cli; tar -xzf cli.dl -C cli; install -m 0755 cli/influx /rootfs/usr/local/bin/influx; cp cli/LICENSE /rootfs/usr/share/licenses/influxdb/LICENSE.influx-cli
 
 FROM ${BASE_IMAGE}
 ARG APP_VERSION=2.10.3
-ARG REVISION=1
+ARG REVISION=2
 COPY --from=fetch /rootfs/ /
 LABEL org.opencontainers.image.title="influxdb" \
       org.opencontainers.image.version="${APP_VERSION}" \

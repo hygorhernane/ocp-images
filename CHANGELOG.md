@@ -110,7 +110,7 @@ root filesystem, locally with Podman and on OpenShift 5.0 under the default `res
 | healthchecks | 5.1 | 1 | Red Hat Hardened Images `hi/python` 3.13 | Healthchecks, tells you when a planned job did not run |
 | hedgedoc | 1.12.3 | 1 | Red Hat Hardened Images `hi/nodejs` 24 | HedgeDoc, Markdown notes written together |
 | humhub-fpm | 1.19.6 | 1 | php-fpm 8.5 | HumHub, internal social network |
-| influxdb | 2.10.3 | 1 | Red Hat Hardened Images `hi/static` (empty) | InfluxDB 2, time series database |
+| influxdb | 2.10.3 | 2 | Red Hat Hardened Images `hi/static` (empty) | InfluxDB 2, time series database, with the command line tool `influx` |
 | jenkins | 2.580.3 | 2 | Red Hat Hardened Images `hi/openjdk` 21 | Jenkins, builds and deployments (long-term support line), with 114 pinned plugins |
 | jenkins-agent | 2.580.3 | 1 | Red Hat Hardened Images `hi/openjdk` 21 | The pod in which a Jenkins build runs: agent program, Git, curl, jq |
 | kafka-exporter | 1.12.0 | 1 | Red Hat Hardened Images `hi/static` (empty) | Prometheus metrics of Kafka topics and consumer groups |
