@@ -4,9 +4,9 @@ Apache Airflow 3.4.1 on Red Hat's hardened Python 3.13 (Red Hat Hardened Images)
 - **Source:** PyPI, with Airflow's official constraints file for 3.4.1 and Python 3.13, so every dependency is
   pinned. The file is kept in the image at `/opt/airflow-venv/constraints.txt`.
 - **Providers included:** Celery, Kubernetes (`cncf.kubernetes`), PostgreSQL, Redis, StatsD, OpenTelemetry, Git (DAG
-  bundles), SMTP, HTTP.
+  bundles), FAB (sign-in, roles, OpenID Connect), Amazon (logs in S3), SMTP, HTTP.
 - **Added packages,** from Red Hat's Hummingbird repository: bash, coreutils and the usual text tools (the
-  BashOperator needs them), git and libpq.
+  BashOperator needs them), git, an SSH client and libpq.
 - No package manager; runs as any UID with a read-only root. Settings come from `AIRFLOW__SECTION__KEY` variables;
   the shipped `airflow.cfg` is empty.
 

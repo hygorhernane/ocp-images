@@ -30,14 +30,17 @@ RUN dnf -y install https://dl.fedoraproject.org/pub/epel/epel-release-latest-10.
  && dnf -y install --installroot /rootfs --releasever 10 --nodocs --setopt=install_weak_deps=0 \
       --setopt=reposdir=/etc/yum.repos.d \
       glibc-minimal-langpack coreutils-single bash ca-certificates openssl prosody \
-      lua-sec lua-luaossl lua-expat lua-filesystem lua-socket lua-unbound lua-basexx \
+      lua-sec lua-luaossl lua-expat lua-filesystem lua-socket lua-basexx \
+ && rm -f /rootfs/etc/pki/prosody/localhost.* \
+ && : "packages that only the installation or an optional DNS library (lua-unbound) brings in: Python, systemd, D-Bus, user and disk tools" \
+ && rpm --root /rootfs -e --nodeps --noscripts $(rpm --root /rootfs -qa --qf '%{name}\n' | grep -xE 'lua-unbound|unbound.*|python3.*|systemd.*|dbus.*|shadow-utils|util-linux.*|sqlite-libs|lib(fdisk|mount|blkid|smartcols|semanage|seccomp|uuid|event|nghttp2|econf|cap-ng|ffi|tasn1)|mpdecimal|protobuf-c|gdbm-libs|pam-libs|audit-libs|p11-kit.*|alternatives|findutils') \
  && dnf --installroot /rootfs clean all \
  && rm -rf /rootfs/var/cache/* /rootfs/var/log/dnf* /rootfs/usr/share/doc /rootfs/usr/share/man \
            /rootfs/etc/yum.repos.d/epel*.repo
 
 FROM scratch
 ARG APP_VERSION
-ARG REVISION=2
+ARG REVISION=4
 COPY --from=rootfs /rootfs/ /
 COPY --from=fetch /x/usr/share/jitsi-meet/prosody-plugins /usr/share/jitsi-meet/prosody-plugins
 COPY --from=cjson /out/cjson.so /usr/lib64/lua/5.4/cjson.so

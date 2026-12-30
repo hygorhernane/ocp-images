@@ -1,6 +1,6 @@
 # postfix (Postfix 3.11.8)
 
-Postfix SMTP relay for apps in the cluster, built from Wietse Venema's signed source on UBI 10 (signature checked
+Postfix SMTP relay for apps in the cluster, built from Wietse Venema's signed source on Red Hat's hardened minimal image (signature checked
 against `keys/wietse.pgp`, tarball SHA-256 pinned). LMDB tables (RHEL 10 has no Berkeley DB), TLS, SASL client
 login to a smarthost, PCRE2. Port 2525. Any UID, no capabilities, read-only root; the queue is
 `/var/spool/postfix` (a volume).

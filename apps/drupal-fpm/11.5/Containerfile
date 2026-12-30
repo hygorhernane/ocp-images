@@ -24,6 +24,7 @@ RUN set -eux; \
     sed -i '1s|.*|#!/usr/bin/php|' vendor/drush/drush/drush.php vendor/bin/drush.php; rm vendor/bin/drush; \
     install -m 0755 vendor/bin/drush.php vendor/bin/drush; vendor/bin/drush --version; \
     php /tmp/drush-without-shell.php vendor/consolidation/site-process/src/SiteProcess.php; \
+    rm -rf web/core/modules/package_manager/tests/fixtures; \
     rm -rf web/sites/default/files; ln -s /var/drupal/files web/sites/default/files; \
     install -d -m 2775 /out/var/drupal /out/var/drupal/files /out/var/drupal/private /out/var/drupal/config/sync; \
     chmod -R u=rwX,g=rX,o=rX /src/drupal
@@ -31,7 +32,7 @@ COPY settings.php /src/drupal/web/sites/default/settings.php
 
 FROM ${BASE_IMAGE}
 ARG APP_VERSION
-ARG REVISION=2
+ARG REVISION=4
 COPY --from=deps --chown=0:0 /src/drupal/ /var/www/html/
 COPY rootfs/ /
 # The base has no shell: the data folders are made in the build stage and copied in (group 0, group-writable).

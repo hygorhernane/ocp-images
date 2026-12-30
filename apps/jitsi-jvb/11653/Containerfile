@@ -1,7 +1,8 @@
-# Jitsi Videobridge (routes the audio and video of each meeting) on Red Hat's OpenJDK 21 runtime (UBI 10), from
+# Jitsi Videobridge (routes the audio and video of each meeting) on Red Hat's hardened OpenJDK 21, from
 # Jitsi's signed package. Media on UDP 10000 (must be reachable by browsers: a LoadBalancer or NodePort), bridge
 # websocket on 9090 (behind jitsi-web), health and stats on 8080. Config written to /tmp at start. Any UID.
-ARG BASE_IMAGE=registry.access.redhat.com/ubi10/openjdk-21-runtime:latest
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime-builder
 
 FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
 ARG DEB=jitsi-videobridge2_2.3-388-g12f06af94-1_all.deb
@@ -11,14 +12,32 @@ RUN set -eux; curl -fsSLo /tmp/pkg.deb "https://download.jitsi.org/stable/${DEB}
     echo "${DEB_SHA256}  /tmp/pkg.deb" | sha256sum -c -; mkdir /x; cd /x; ar x /tmp/pkg.deb; tar --zstd -xf data.tar.zst; \
     rm -f /tmp/pkg.deb data.tar.zst control.tar.* debian-binary
 
-FROM ${BASE_IMAGE}
-ARG APP_VERSION
-ARG REVISION=2
+# Newer versions of libraries with known holes (jars.txt: SHA-256, path in Maven Central, file it replaces).
+COPY jars.txt /tmp/jars.txt
+RUN set -eu; cd /x/usr/share/jitsi-videobridge/lib; while read -r sum path old; do \
+      test -f "$old"; rm "$old"; curl -fsSLO "https://repo1.maven.org/maven2/$path"; echo "$sum  ${path##*/}" | sha256sum -c --quiet -; \
+    done < /tmp/jars.txt; chmod 0644 ./*.jar
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
 USER 0
-COPY --from=fetch /x/usr/share/jitsi-videobridge /usr/share/jitsi-videobridge
-COPY --from=fetch /x/etc/jitsi/videobridge/logging.properties /usr/share/jitsi-videobridge/logging.properties
-COPY rootfs/ /
-RUN chmod 0755 /usr/local/bin/jitsi-jvb-entrypoint && rm -f /usr/share/jitsi-videobridge/jvb.sh /usr/share/jitsi-videobridge/collect-dump-logs.sh
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      bash coreutils-single gawk; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf* /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+COPY --from=fetch /x/usr/share/jitsi-videobridge /rootfs/usr/share/jitsi-videobridge
+COPY --from=fetch /x/etc/jitsi/videobridge/logging.properties /rootfs/usr/share/jitsi-videobridge/logging.properties
+COPY rootfs/ /rootfs/
+RUN chmod 0755 /rootfs/usr/local/bin/jitsi-jvb-entrypoint && rm -f /rootfs/usr/share/jitsi-videobridge/jvb.sh /rootfs/usr/share/jitsi-videobridge/collect-dump-logs.sh
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=11653
+ARG REVISION=4
+COPY --from=builder /rootfs/ /
 LABEL org.opencontainers.image.title="jitsi-jvb" \
       org.opencontainers.image.version="${APP_VERSION}" \
       org.opencontainers.image.description="Jitsi Videobridge, the Jitsi Meet media router" \
@@ -31,7 +50,7 @@ LABEL org.opencontainers.image.title="jitsi-jvb" \
       io.k8s.display-name="jitsi-jvb ${APP_VERSION}" \
       io.openshift.expose-services="8080:http,9090:websocket" \
       io.openshift.tags="jitsi,video-conferencing,jvb,webrtc,java"
-ENV HOME=/tmp
-USER 1001
+ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk LANG=C.UTF-8 TZ=UTC HOME=/tmp
+USER 65532
 EXPOSE 8080 9090 10000/udp
 ENTRYPOINT ["/usr/local/bin/jitsi-jvb-entrypoint"]

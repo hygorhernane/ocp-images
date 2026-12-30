@@ -1,7 +1,7 @@
 name: postfix
 version: "3.11.8"
-revision: 2
-base: registry.access.redhat.com/ubi10/ubi:latest
+revision: 3
+base: registry.access.redhat.com/hi/core-runtime:2.43
 platforms: [linux/amd64, linux/arm64]
 upstream: https://www.postfix.org
 license: IPL-1.0 OR EPL-2.0

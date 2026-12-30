@@ -1,6 +1,6 @@
 # memcached 1.6
 
-memcached from UBI 10, port 11211. Any UID, read-only root. Arguments after the image name go to memcached
+memcached from Red Hat's hardened image (`hi/memcached`), port 11211. Any UID, read-only root. Arguments after the image name go to memcached
 (for example `-m 256` for 256 MB).
 
 ```sh

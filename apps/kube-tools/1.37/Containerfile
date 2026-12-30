@@ -1,7 +1,8 @@
 # Command-line tools for Kubernetes and OpenShift jobs (setup, migrations, secret copies): kubectl, oc, helm, jq,
-# yq, curl, bash, on UBI 10 minimal. Every download is checked against its published SHA-256 (pinned below, per
+# yq, curl, bash, on Red Hat's minimal hardened base. Every download is checked against its published SHA-256 (pinned below, per
 # architecture). The image version follows kubectl's minor version (works with clusters one minor older or newer).
-ARG BASE_IMAGE=registry.access.redhat.com/ubi10/ubi-minimal:latest
+ARG BASE_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
 
 FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
 ARG TARGETARCH=amd64
@@ -31,23 +32,34 @@ RUN set -eux; a="${TARGETARCH}"; sum() { eval echo "\$$1_SHA256_$a"; }; \
     echo "$(sum YQ)  yq" | sha256sum -c -; \
     chmod 0755 kubectl oc helm yq
 
-FROM ${BASE_IMAGE}
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+USER 0
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      bash coreutils-single grep sed gawk curl jq tar gzip findutils; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf* /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+COPY --from=fetch /out/ /rootfs/usr/local/bin/
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
 ARG APP_VERSION=1.37
-ARG REVISION=2
-RUN microdnf -y install --nodocs --setopt=install_weak_deps=0 jq tar gzip findutils \
- && microdnf clean all && rm -rf /var/cache/* /var/log/dnf*
-COPY --from=fetch /out/ /usr/local/bin/
+ARG REVISION=3
+COPY --from=builder /rootfs/ /
 LABEL org.opencontainers.image.title="kube-tools" \
       org.opencontainers.image.version="${APP_VERSION}" \
-      org.opencontainers.image.description="kubectl, oc, helm, jq and yq on UBI 10, non-root" \
+      org.opencontainers.image.description="kubectl, oc, helm, jq and yq on Red Hat's minimal hardened base, non-root" \
       org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.vendor="Hygor Hernane" \
       name="kube-tools" version="${APP_VERSION}" release="${REVISION}" \
       summary="Kubernetes and OpenShift CLI tools" \
-      description="kubectl ${APP_VERSION}, oc, helm, jq and yq on UBI 10 minimal, for Jobs and pipelines. Any UID." \
+      description="kubectl ${APP_VERSION}, oc, helm, jq and yq on Red Hat's minimal hardened base, for Jobs and pipelines. Any UID." \
       io.k8s.display-name="kube-tools ${APP_VERSION}" \
       io.openshift.tags="kubectl,oc,helm,jq,yq,cli"
-ENV HOME=/tmp
-USER 1001
+ENV PATH=/usr/local/bin:/usr/bin TZ=UTC HOME=/tmp
+USER 65532
 CMD ["/bin/bash"]

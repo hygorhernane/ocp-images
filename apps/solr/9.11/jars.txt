@@ -1,0 +1,16 @@
+b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.jar guava-33.6.0-jre.jar
+8a501126a385b25841915d839508f8a66e2a0dbc8a6709d055ef3b3e852b094c com/fasterxml/jackson/core/jackson-core/2.22.3/jackson-core-2.22.3.jar jackson-core-2.22.2.jar
+556db5439e206114346043f68d200497dc96a0bca62a360a81784092ebd0e0a9 com/fasterxml/jackson/core/jackson-databind/2.22.3/jackson-databind-2.22.3.jar jackson-databind-2.22.2.jar
+0ed7167fdc432a409459602fba668eeb9a8d3623353439433970ee916336fc2b com/fasterxml/jackson/dataformat/jackson-dataformat-cbor/2.22.3/jackson-dataformat-cbor-2.22.3.jar jackson-dataformat-cbor-2.22.2.jar
+b961547f9cb9a692163fed8687228501201ee327f7aa89d166ca68d4b35b12dc com/fasterxml/jackson/dataformat/jackson-dataformat-smile/2.22.3/jackson-dataformat-smile-2.22.3.jar jackson-dataformat-smile-2.22.2.jar
+ce2bbc8d3f27e9321a80e30231288aa0c340c100c45eb413efffbab7b98f3c1e com/fasterxml/jackson/module/jackson-module-jakarta-xmlbind-annotations/2.22.3/jackson-module-jakarta-xmlbind-annotations-2.22.3.jar jackson-module-jakarta-xmlbind-annotations-2.22.2.jar
+b87a94d774976f7e72bc4b4487343b5cdef992ff92364407e5559466414e2777 io/netty/netty-buffer/4.2.22.Final/netty-buffer-4.2.22.Final.jar netty-buffer-4.2.15.Final.jar
+4104e942e8994741a591f2fc7b31dbbc93e005bd6cce04b66ef710f2a78221dd io/netty/netty-codec-base/4.2.22.Final/netty-codec-base-4.2.22.Final.jar netty-codec-base-4.2.15.Final.jar
+89899df1c280adbc22199d1c3434275a76de449ca168dd4bb6c7d4c81305bf93 io/netty/netty-common/4.2.22.Final/netty-common-4.2.22.Final.jar netty-common-4.2.15.Final.jar
+e5c6bafaecba61ed79ef372d2d2b4e4a9615a7e0119f30b6d08338ca506f4b7a io/netty/netty-handler/4.2.22.Final/netty-handler-4.2.22.Final.jar netty-handler-4.2.15.Final.jar
+669ac9e6f4ffbad845f43fdf91a9a0bfde7ae25b38c937de689d6f15b0f089c6 io/netty/netty-resolver/4.2.22.Final/netty-resolver-4.2.22.Final.jar netty-resolver-4.2.15.Final.jar
+984bbce43cc44c5af00d74b67352d8876900460d7b9c1dde3e95325d0e57af44 io/netty/netty-transport/4.2.22.Final/netty-transport-4.2.22.Final.jar netty-transport-4.2.15.Final.jar
+dd96173a1dae02f6fad0f5341ca76034b728a8eb5c868e817fe854e5a4d3f8b1 io/netty/netty-transport-classes-epoll/4.2.22.Final/netty-transport-classes-epoll-4.2.22.Final.jar netty-transport-classes-epoll-4.2.15.Final.jar
+c1af1f0b7db1c735269c4eaf9762c9b2b93c41aa99ab8906abdcb0f5b08ccab9 io/netty/netty-transport-native-epoll/4.2.22.Final/netty-transport-native-epoll-4.2.22.Final-linux-x86_64.jar netty-transport-native-epoll-4.2.15.Final-linux-x86_64.jar
+f64e09f8641adaad8bddf9276b359e6574cb51d7f87221fa0f999cae879932bf io/netty/netty-transport-native-unix-common/4.2.22.Final/netty-transport-native-unix-common-4.2.22.Final.jar netty-transport-native-unix-common-4.2.15.Final.jar
+35228628442e4b9797681c7cbd3b26594f6da3379159dbd0cb07094ed3aece0d org/xerial/snappy/snappy-java/1.1.10.9/snappy-java-1.1.10.9.jar snappy-java-1.1.10.8.jar

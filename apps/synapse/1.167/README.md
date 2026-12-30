@@ -1,6 +1,6 @@
 # synapse 1.167
 
-Synapse, the Matrix homeserver, on UBI 10 minimal with Python 3.12, installed from PyPI with PostgreSQL, Redis
+Synapse, the Matrix homeserver, on Red Hat's hardened Python 3.13, installed from PyPI with PostgreSQL, Redis
 (workers), OIDC/JWT login, URL previews and user search. The exact package list is in
 `/opt/synapse/requirements.lock`. Client API on 8008; data (signing key, media) in `/data`. Any UID, read-only root.
 

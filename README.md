@@ -1,7 +1,7 @@
 # Hardened container images for OpenShift
 
 Free, open container images for complex applications, built on **Red Hat Hardened Images** where Red Hat offers the
-runtime, and on **Red Hat Universal Base Images** (UBI 10) otherwise. Made to run on **OpenShift** without extra
+runtime, and on **Red Hat Universal Base Images** (UBI) for the few that need more. Made to run on **OpenShift** without extra
 permissions. They are the images used by the Helm charts in [hygorhernane/ocp-charts](https://github.com/hygorhernane/ocp-charts).
 
 > **Status:** the build files of all images are here and tested, on Podman and on OpenShift. The ready-made images are
@@ -10,8 +10,8 @@ permissions. They are the images used by the Helm charts in [hygorhernane/ocp-ch
 
 - **Runs as any UID.** Non-root, group 0 owns writable paths, so OpenShift's random UIDs (`restricted-v2`) just
   work. Every image is tested with a random UID, no capabilities and a read-only root filesystem.
-- **Small and clean.** Runtime only: build tools stay in builder stages. Images on Red Hat Hardened Images have no
-  shell and no package manager.
+- **Small and clean.** Runtime only: build tools stay in builder stages. No image has a package
+  manager; most have no shell, and those that need one for their start script have a small one.
 - **Verifiable.** Upstream sources are checked against pinned checksums or signatures. Published images will be
   scanned, ship an SBOM (SPDX) and be signed with cosign (keyless, Sigstore).
 - **Kept current.** Rebuilt when the app or the base image has a release; `revision` tracks rebuilds of the same
@@ -21,9 +21,8 @@ permissions. They are the images used by the Helm charts in [hygorhernane/ocp-ch
 
 | Base | Used when |
 |---|---|
-| Red Hat Hardened Images (`registry.access.redhat.com/hi/*`) | Red Hat offers the runtime (static programs, PHP, Python, Node.js, Java) |
-| `registry.access.redhat.com/ubi10/ubi-minimal` | Default |
-| UBI OpenJDK and Node.js runtime images | Java and Node.js apps that need them |
+| Red Hat Hardened Images (`registry.access.redhat.com/hi/*`) | Default: static programs, PHP, Python, Node.js, Java, Ruby, nginx, and apps that Red Hat hardens itself (NATS, Valkey, HAProxy, Memcached) |
+| Red Hat Universal Base Images (UBI 10; UBI 9 for Cassandra) | The app needs a package the hardened ones do not have: ClamAV, Prosody, Collabora, GraphViz, Chromium's libraries, Java 17. Only what the app loads is left in the image |
 
 Where UBI lacks a component, the upstream project's own signed or pinned build is used (for example Chromium from
 Chrome for Testing, LibreOffice from The Document Foundation). RHEL subscription images are never used: they cannot
@@ -61,6 +60,7 @@ production.
 | `hack/build-all.py` | Rebuilds every image in dependency order, several at a time; `NO_CACHE=1` for a full rebuild |
 | `hack/check-all.py` | Runs every image like OpenShift and compares the version it reports with `image.yaml` |
 | `hack/smoke-test.py` | Starts images like OpenShift and uses them for real (steps in `hack/smoke.yaml`); `JOBS=4` at a time, `CLEAN=1` removes the ones that pass |
+| `hack/check-updates.py` | Asks every project for its newest release and lists the images that are behind (sources that can't be guessed are in `hack/updates.yaml`) |
 | `hack/smoke-test-ocp.py` | The same tests on an OpenShift cluster, under `restricted-v2` with real volumes (`KUBECONFIG`, `NS`) |
 
 ## Contributing and security

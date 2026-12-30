@@ -1,5 +1,5 @@
 # Jenkins 2.580.3: automation server for builds and deployments (long-term support line).
-# The project's own release (SHA-256 pinned) on Red Hat's hardened OpenJDK 21. Adds only fonts and Git. No package manager. Runs as any UID with a read-only root; data in /var/jenkins_home.
+# The project's own release (SHA-256 pinned) on Red Hat's hardened OpenJDK 21. Adds fonts, Git and the plugins of plugins.lock (SHA-256 pinned). No package manager. Runs as any UID with a read-only root; data in /var/jenkins_home.
 ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime
 ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime-builder
 
@@ -20,11 +20,17 @@ RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
     curl -fsSL -o app.dl "https://get.jenkins.io/war-stable/${APP_VERSION}/jenkins.war"; echo "$APP_SHA256  app.dl" | sha256sum -c -; \
     mkdir -p /rootfs/opt/jenkins; install -m 0644 app.dl /rootfs/opt/jenkins/jenkins.war; \
     mkdir -p /rootfs/var/jenkins_home; chgrp 0 /rootfs/var/jenkins_home; chmod 0775 /rootfs/var/jenkins_home
+# The plugins, in the exact versions of plugins.lock: checked against their checksums, eight at a time.
+COPY plugins.lock /rootfs/opt/jenkins/plugins.lock
+RUN set -eu; mkdir -p /rootfs/opt/jenkins/plugins; cd /rootfs/opt/jenkins/plugins; \
+    grep -v '^#' ../plugins.lock | xargs -P 8 -L 1 sh -c 'curl -fsSL --retry 5 --retry-all-errors -o "$0.jpi" "https://updates.jenkins.io/download/plugins/$0/$1/$0.hpi"'; \
+    sed -n 's/^\([^# ]*\) [^ ]* \(.*\)$/\2  \1.jpi/p' ../plugins.lock | sha256sum -c --quiet -; chmod 0644 *.jpi
+COPY rootfs/ /rootfs/
 RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
 
 FROM scratch
 ARG APP_VERSION=2.580.3
-ARG REVISION=1
+ARG REVISION=2
 COPY --from=builder /rootfs/ /
 LABEL org.opencontainers.image.title="jenkins" \
       org.opencontainers.image.version="${APP_VERSION}" \
@@ -38,9 +44,9 @@ LABEL org.opencontainers.image.title="jenkins" \
       io.k8s.display-name="Jenkins ${APP_VERSION}" \
       io.openshift.tags="jenkins,ci" \
       io.openshift.expose-services="8080:http,50000:agents"
-ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC JAVA_HOME=/usr/lib/jvm/java-21-openjdk PATH=/usr/local/bin:/usr/bin JENKINS_HOME=/var/jenkins_home JENKINS_SLAVE_AGENT_PORT=50000
+ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC JAVA_HOME=/usr/lib/jvm/java-21-openjdk PATH=/usr/local/bin:/usr/bin JENKINS_HOME=/var/jenkins_home JENKINS_SLAVE_AGENT_PORT=50000 JENKINS_VERSION=${APP_VERSION}
 VOLUME /var/jenkins_home
 EXPOSE 8080 50000
 USER 65532
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-Djava.awt.headless=true", "-jar", "/opt/jenkins/jenkins.war"]
+ENTRYPOINT ["/usr/local/bin/jenkins-entrypoint"]
 CMD ["--httpPort=8080"]

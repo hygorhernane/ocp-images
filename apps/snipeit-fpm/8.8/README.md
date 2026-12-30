@@ -2,7 +2,7 @@
 
 [Snipe-IT](https://snipeitapp.com) 8.8 (IT asset management, Laravel) on [php-fpm](../../php-fpm/8.5) (Red Hat's
 hardened PHP-FPM 8.5; no shell, no package manager; the start-up script is PHP). Dependencies come from the
-release's `composer.lock`. Serves FastCGI on port 9000; the generic [nginx](../../nginx/1.26) image sits in front with
+release's `composer.lock`. Serves FastCGI on port 9000; the generic [nginx](../../nginx/1.30) image sits in front with
 [`nginx-site.conf`](nginx-site.conf) and reads the code straight from this image (image volume).
 
 Configured only by environment variables, with the names from Snipe-IT's `.env.example` (there is no `.env` file).
@@ -46,7 +46,7 @@ podman run --rm --pod snipe $ENV -v snipe:/var/snipeit -e SNIPEIT_ADMIN_PASSWORD
   quay.io/hygorhernane/snipeit-fpm:8.8 snipeit-install
 podman run -d --pod snipe $ENV -v snipe:/var/snipeit quay.io/hygorhernane/snipeit-fpm:8.8
 podman run -d --pod snipe --mount type=image,source=quay.io/hygorhernane/snipeit-fpm:8.8,destination=/app \
-  -v snipe:/var/snipeit:ro -v ./nginx-site.conf:/etc/nginx/conf.d/default.conf:ro quay.io/hygorhernane/nginx:1.26
+  -v snipe:/var/snipeit:ro -v ./nginx-site.conf:/etc/nginx/conf.d/default.conf:ro quay.io/hygorhernane/nginx:1.30
 ```
 
 The database backups that Snipe-IT runs itself call `mysqldump`, which isn't in the image: back up with the

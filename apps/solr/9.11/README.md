@@ -1,6 +1,6 @@
 # solr 9.11
 
-[Apache Solr](https://solr.apache.org) 9.11.0 (search platform) on Red Hat's OpenJDK 21 runtime (UBI 10). The
+[Apache Solr](https://solr.apache.org) 9.11.0 (search platform) on Red Hat's hardened OpenJDK 21. The
 official release, SHA-256 pinned (Apache signature and SHA-512 checked when the pin was set). Standalone mode on port
 8983. Everything Solr writes (cores, logs) is in `/var/solr`, a volume. Any UID, no capabilities, read-only root.
 

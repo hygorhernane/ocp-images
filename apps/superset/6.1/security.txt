@@ -1,0 +1,21 @@
+# Newer than the lock file of Superset 6.1.0, because of known holes. The versions are those of Superset's own next release
+# (requirements/base.txt of its main branch, 2026-12-29), except pyarrow: the newer ones need NumPy 2, which pandas 2.1 of this
+# release cannot use; 23.0.1 is the first one without the known hole. Tested with hack/smoke-test.py superset.
+brotli==1.2.1
+certifi==2026.10.19
+cryptography==51.0.1
+dnspython==2.9.2
+geopy==2.5.0
+idna==3.15
+mako==1.4.3
+markdown==3.8.1
+msgpack==1.2.4
+pillow==13.0.0
+pyarrow==23.0.1
+pyasn1==0.6.5
+pyjwt==2.15.1
+pyopenssl==26.5.1
+python-dotenv==1.2.2
+requests==2.33.0
+urllib3==2.8.0
+werkzeug==3.1.9

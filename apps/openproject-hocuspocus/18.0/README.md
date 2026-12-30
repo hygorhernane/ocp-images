@@ -1,7 +1,7 @@
 # openproject-hocuspocus 18.0
 
 OpenProject's real-time collaboration server for Documents (Hocuspocus and Yjs), from the OpenProject release tag,
-on Red Hat's Node.js 24 minimal image (UBI 10). Websocket on port 1234; `GET /` answers for probes. Use the same
+on Red Hat's hardened Node.js 24. Websocket on port 1234; `GET /` answers for probes. Use the same
 version as [openproject](../../openproject/18.0). Any UID, read-only root.
 
 | Variable | Use |

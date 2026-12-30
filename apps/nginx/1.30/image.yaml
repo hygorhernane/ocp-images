@@ -1,0 +1,7 @@
+name: nginx
+version: "1.30"
+revision: 1
+base: registry.access.redhat.com/hi/nginx:1.30
+platforms: [linux/amd64, linux/arm64]
+upstream: https://nginx.org
+license: BSD-2-Clause

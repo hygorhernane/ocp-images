@@ -13,12 +13,18 @@ ARG PY_RELEASE
 ARG APP_VERSION=6.1.0
 USER 0
 RUN dnf -y install --setopt=install_weak_deps=0 gcc gcc-c++ "python${PY_RELEASE}-devel-$(rpm -q --qf %{version} python${PY_RELEASE})" libpq-devel && dnf clean all
+# security.txt: newer versions of libraries with known holes. Superset 6.1.0 names an upper limit for four of them; they are left
+# out of the check, and no other package may complain.
+COPY security.txt /tmp/security.txt
 RUN set -eux; python${PY_RELEASE} -m venv /opt/superset-venv; \
     /opt/superset-venv/bin/pip install --no-cache-dir --upgrade pip; \
     curl -fsSL "https://raw.githubusercontent.com/apache/superset/${APP_VERSION}/requirements/base.txt" | grep -vE '^\s*-e |^\s*#|^\s*$' | sed 's/\s*#.*//' > /tmp/constraints.txt; \
     /opt/superset-venv/bin/pip install --no-cache-dir "apache-superset[postgres]==${APP_VERSION}" gunicorn --constraint /tmp/constraints.txt; \
+    /opt/superset-venv/bin/pip install --no-cache-dir --no-deps -r /tmp/security.txt; \
+    ! /opt/superset-venv/bin/pip check | grep -vE "^No broken|^apache-superset 6.1.0 has requirement (cryptography|msgpack|pillow|pyarrow)" ; \
     /opt/superset-venv/bin/pip uninstall -y pip; \
     find /opt/superset-venv -name '__pycache__' -prune -exec rm -rf {} +; \
+    python${PY_RELEASE} -m compileall -q -j 0 --invalidation-mode unchecked-hash /opt/superset-venv/lib >/dev/null || true; \
     cp /tmp/constraints.txt /opt/superset-venv/constraints.txt
 
 COPY --from=runtime / /rootfs/
@@ -38,7 +44,7 @@ RUN set -eux; \
 
 FROM scratch
 ARG APP_VERSION=6.1.0
-ARG REVISION=2
+ARG REVISION=3
 COPY --from=builder /rootfs/ /
 LABEL org.opencontainers.image.title="superset" \
       org.opencontainers.image.version="${APP_VERSION}" \

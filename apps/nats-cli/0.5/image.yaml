@@ -1,0 +1,8 @@
+name: nats-cli
+version: "0.5.2"
+revision: 2
+base: registry.access.redhat.com/hi/core-runtime:2.43
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/nats-io/natscli
+license: Apache-2.0
+sha256: 9cbab2d76012f05308032062925e5ddb8b8000d883dce1fe39f3e1e223603af2   # GitHub source archive of the commit behind v0.5.2

@@ -1,0 +1,32 @@
+#!/usr/bin/bash
+# Puts the image's plugins in place, refuses a Jenkins older than its data, then starts Jenkins.
+# Arguments go to Jenkins (--prefix=/ci), JAVA_OPTS to Java.
+set -euo pipefail
+home=$JENKINS_HOME
+newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; }   # is version 1 newer than 2?
+data=$(cat "$home/jenkins.install.InstallUtil.lastExecVersion" 2>/dev/null || true)
+if [ -n "$data" ] && newer "$data" "$JENKINS_VERSION" && [ "${JENKINS_ALLOW_DOWNGRADE:-false}" != true ]; then
+  echo "The data in $home was last used by Jenkins $data; this image has $JENKINS_VERSION. An older Jenkins can damage it." >&2
+  echo "Use the newer image, or restore a backup. JENKINS_ALLOW_DOWNGRADE=true starts anyway." >&2; exit 1
+fi
+if [ "${JENKINS_PLUGINS:-image}" = image ]; then
+  mkdir -p "$home/plugins"; n=0
+  while read -r name version _; do
+    [ "$name" = "#" ] && continue
+    have=$(sed -n 's/^Plugin-Version: *\([^ \r]*\).*/\1/p' "$home/plugins/$name/META-INF/MANIFEST.MF" 2>/dev/null || true)
+    if [ ! -e "$home/plugins/$name.jpi" ] || { [ -n "$have" ] && newer "$version" "$have"; }; then
+      cp "/opt/jenkins/plugins/$name.jpi" "$home/plugins/$name.jpi.new" && mv "$home/plugins/$name.jpi.new" "$home/plugins/$name.jpi"; n=$((n+1))
+    fi
+  done < /opt/jenkins/plugins.lock
+  echo "Jenkins $JENKINS_VERSION: $n plugins put in place"
+fi
+# Certificate authorities of your own: files in /etc/pki/ca-trust/source/anchors are trusted by Java and Git.
+if [ -n "$(ls /etc/pki/ca-trust/source/anchors 2>/dev/null)" ]; then
+  trust extract --overwrite --format=java-cacerts --filter=ca-anchors --purpose=server-auth /tmp/cacerts
+  trust extract --overwrite --format=pem-bundle --filter=ca-anchors --purpose=server-auth /tmp/ca-bundle.pem
+  JAVA_OPTS="-Djavax.net.ssl.trustStore=/tmp/cacerts -Djavax.net.ssl.trustStorePassword=changeit ${JAVA_OPTS:-}"
+  export GIT_SSL_CAINFO=/tmp/ca-bundle.pem
+fi
+for name in ${JENKINS_PLUGINS_OFF:-}; do touch "$home/plugins/$name.jpi.disabled"; done
+# shellcheck disable=SC2086  # JAVA_OPTS holds several options
+exec java -XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError -Djava.awt.headless=true ${JAVA_OPTS:-} -jar /opt/jenkins/jenkins.war "$@"

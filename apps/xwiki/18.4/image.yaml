@@ -1,7 +1,7 @@
 name: xwiki
 version: "18.4.10"
-revision: 2
-base: registry.access.redhat.com/ubi10/openjdk-25-runtime:latest
+revision: 4
+base: registry.access.redhat.com/hi/openjdk:25-runtime
 platforms: [linux/amd64, linux/arm64]
 upstream: https://www.xwiki.org
 license: LGPL-2.1-or-later

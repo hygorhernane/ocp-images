@@ -1,7 +1,8 @@
-# Jicofo (Jitsi conference focus: sets up each meeting on the videobridge) on Red Hat's OpenJDK 21 runtime (UBI 10),
+# Jicofo (Jitsi conference focus: sets up each meeting on the videobridge) on Red Hat's hardened OpenJDK 21,
 # from Jitsi's signed package. Connects to Prosody on 5222; health on 8888 (/about/health). Config written to /tmp at
 # start from variables. Any UID, read-only root.
-ARG BASE_IMAGE=registry.access.redhat.com/ubi10/openjdk-21-runtime:latest
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime-builder
 
 FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
 ARG DEB=jicofo_1.0-1251-1_all.deb
@@ -11,14 +12,32 @@ RUN set -eux; curl -fsSLo /tmp/pkg.deb "https://download.jitsi.org/stable/${DEB}
     echo "${DEB_SHA256}  /tmp/pkg.deb" | sha256sum -c -; mkdir /x; cd /x; ar x /tmp/pkg.deb; tar --zstd -xf data.tar.zst; \
     rm -f /tmp/pkg.deb data.tar.zst control.tar.* debian-binary
 
-FROM ${BASE_IMAGE}
-ARG APP_VERSION
-ARG REVISION=2
+# Newer versions of libraries with known holes (jars.txt: SHA-256, path in Maven Central, file it replaces).
+COPY jars.txt /tmp/jars.txt
+RUN set -eu; cd /x/usr/share/jicofo/lib; while read -r sum path old; do \
+      test -f "$old"; rm "$old"; curl -fsSLO "https://repo1.maven.org/maven2/$path"; echo "$sum  ${path##*/}" | sha256sum -c --quiet -; \
+    done < /tmp/jars.txt; chmod 0644 ./*.jar
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
 USER 0
-COPY --from=fetch /x/usr/share/jicofo /usr/share/jicofo
-COPY --from=fetch /x/etc/jitsi/jicofo/logging.properties /usr/share/jicofo/logging.properties
-COPY rootfs/ /
-RUN chmod 0755 /usr/local/bin/jitsi-jicofo-entrypoint && rm -f /usr/share/jicofo/jicofo.sh
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      bash coreutils-single; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf* /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+COPY --from=fetch /x/usr/share/jicofo /rootfs/usr/share/jicofo
+COPY --from=fetch /x/etc/jitsi/jicofo/logging.properties /rootfs/usr/share/jicofo/logging.properties
+COPY rootfs/ /rootfs/
+RUN chmod 0755 /rootfs/usr/local/bin/jitsi-jicofo-entrypoint && rm -f /rootfs/usr/share/jicofo/jicofo.sh
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=11653
+ARG REVISION=4
+COPY --from=builder /rootfs/ /
 LABEL org.opencontainers.image.title="jitsi-jicofo" \
       org.opencontainers.image.version="${APP_VERSION}" \
       org.opencontainers.image.description="Jicofo, the Jitsi Meet conference focus" \
@@ -31,7 +50,7 @@ LABEL org.opencontainers.image.title="jitsi-jicofo" \
       io.k8s.display-name="jitsi-jicofo ${APP_VERSION}" \
       io.openshift.expose-services="8888:http" \
       io.openshift.tags="jitsi,video-conferencing,jicofo,java"
-ENV HOME=/tmp
-USER 1001
+ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk LANG=C.UTF-8 TZ=UTC HOME=/tmp
+USER 65532
 EXPOSE 8888
 ENTRYPOINT ["/usr/local/bin/jitsi-jicofo-entrypoint"]

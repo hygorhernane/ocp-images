@@ -27,7 +27,7 @@ helpers:
     env: {MYSQL_DATABASE: app, MYSQL_USER: app, MYSQL_PASSWORD: secret, MYSQL_RANDOM_ROOT_PASSWORD: 'yes'}
     ready: [mysqladmin, ping, -h, 127.0.0.1, -uapp, -psecret]
   plone:
-    image: localhost/ocp/plone:6.2.4-1
+    image: localhost/ocp/plone:6.2.4-2
     env: {CREATE_SITE: 'true', ADMIN_PASSWORD: lab-Passw0rd-1, SITE_TITLE: Portal do laboratorio, SITE_LANGUAGE: pt-br}
     ready: [python, -c, 'import urllib.request as u; u.urlopen("http://127.0.0.1:8080/Plone")']
   postgis:
@@ -61,6 +61,19 @@ helpers:
   mongo:
     image: docker.io/library/mongo:8.0
     ready: [mongosh, --quiet, --eval, 'db.runCommand({ping: 1}).ok']
+  mailpit:
+    image: docker.io/axllent/mailpit:latest
+  nats:
+    image: localhost/ocp/nats:2.15.4-2
+    args: [--jetstream, --store_dir, /data, --http_port, '8222', --user, app, --pass, secret]
+  greenmail:
+    image: docker.io/greenmail/standalone:2.1.4
+    env: {GREENMAIL_OPTS: '-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=ana:secret'}
+  clamd:
+    image: localhost/ocp/clamav:1.4-3
+    volumes: [scan:/scan]
+    files: {/var/lib/clamav/lab.hdb: "2db97dce3da5fa4950effcc2c0c22fa2:22:Lab-Test-Virus\n"}
+    args: [/usr/sbin/clamd, --foreground=yes, --config-file=/etc/clamd.conf]
   dgraph-zero:
     image: localhost/ocp/dgraph:25.5.2-1
     args: [zero, '--my=127.0.0.1:5080', '--telemetry=reports=false;sentry=false;']
@@ -625,6 +638,8 @@ ghost:
 mlflow:
   port: 5000
   start: 90
+  needs: [postgres]
+  env: {MLFLOW_BACKEND_STORE_URI: 'postgresql://app:secret@127.0.0.1/app'}
   volumes: [data:/var/lib/mlflow]
   steps:
   - {path: /health, want: OK}
@@ -951,6 +966,7 @@ jenkins:
   env: {JAVA_TOOL_OPTIONS: '-Djenkins.install.runSetupWizard=false'}
   steps:
   - {path: /api/json, want: '"mode":"NORMAL"'}
+  - {say: the plugins of the image are there, path: '/pluginManager/api/json?depth=1&tree=plugins[shortName,active]', want: '"active":true,"shortName":"workflow-aggregator"'}
   - {say: crumb, path: /crumbIssuer/api/json, want: '"crumb":"([^"]+)"', save: {c: '"crumb":"([^"]+)"'}}
   - {say: new job, path: '/createItem?name=lab', headers: {Content-Type: application/xml, Jenkins-Crumb: '${c}'}, body: '<project><builders/></project>'}
   - {say: build, path: /job/lab/build, method: POST, headers: {Jenkins-Crumb: '${c}'}, status: 201}
@@ -1750,3 +1766,272 @@ renovate:
     timeout: 120
     exec: [node, -e, 'const {execFileSync: x, spawnSync: s} = require("child_process"); const fs = require("fs"); fs.mkdirSync("/tmp/p", {recursive: true}); process.chdir("/tmp/p"); fs.writeFileSync("package.json", JSON.stringify({name: "lab", dependencies: {"left-pad": "1.0.0"}})); x("git", ["init", "-q"]); x("git", ["add", "."]); const r = s("node", ["/opt/renovate/node_modules/renovate/dist/renovate.js", "--platform=local", "--dry-run=lookup"], {env: {...process.env, LOG_LEVEL: "debug", RENOVATE_CONFIG: "{\"enabledManagers\":[\"npm\"]}"}, encoding: "utf8", maxBuffer: 1e8}); console.log(r.status, (r.stdout.match(/"newVersion":"[^"]+"/g) || []).join(" "), /RE2 not usable|re2.*(unavailable|not)/i.test(r.stdout) ? "no-re2" : "re2-ok", r.stdout.slice(-300))']
     want: '^0 .*"newVersion":"1\.3\.0".* re2-ok'
+uptime-kuma:
+  port: 3001
+  start: 90
+  needs: [mongo, mariadb, mailpit]
+  env: {UPTIME_KUMA_DB_TYPE: sqlite}
+  volumes: ['data:/app/data']
+  files:
+    /check.js: |
+      const { io } = require("/app/node_modules/socket.io-client"), s = io("http://127.0.0.1:3001", { transports: ["websocket"] }), beats = {}, T = process.argv[2];
+      const call = (...a) => new Promise((ok, no) => { setTimeout(() => no(new Error(a[0] + ": no answer")), 20000); s.emit(...a, r => r === true || r === false || r.ok ? ok(r) : no(new Error(a[0] + ": " + r.msg))); });
+      const base = { accepted_statuscodes: ["200-299"], interval: 20, retryInterval: 20, resendInterval: 0, maxretries: 0, timeout: 16, method: "GET", maxredirects: 5, notificationIDList: {}, conditions: [], kafkaProducerBrokers: [], kafkaProducerSaslOptions: { mechanism: "None" }, rabbitmqNodes: [] };
+      const M = [{ name: "http", type: "http", url: "http://127.0.0.1:8025/" }, { name: "keyword", type: "keyword", url: "http://127.0.0.1:8025/", keyword: "Mailpit" }, { name: "port", type: "port", hostname: "127.0.0.1", port: 1025 },
+        { name: "json", type: "json-query", url: "http://127.0.0.1:8025/api/v1/messages", jsonPath: "$count(messages) >= 0", jsonPathOperator: "==", expectedValue: "true" }, { name: "smtp", type: "smtp", hostname: "127.0.0.1", port: 1025, smtpSecurity: "nostarttls" },
+        { name: "mongo", type: "mongodb", databaseConnectionString: "mongodb://127.0.0.1:27017/app", databaseQuery: '{"ping": 1}', jsonPath: "ok", expectedValue: "1" }, { name: "mysql", type: "mysql", databaseConnectionString: "mysql://app:secret@127.0.0.1:3306/app", databaseQuery: "select 1" },
+        { name: "down", type: "port", hostname: "127.0.0.1", port: 9 }];
+      s.on("heartbeat", b => beats[b.monitorID] = b); let list = {}; s.on("monitorList", l => list = l);
+      s.once("info", async () => { try { await new Promise(r => setTimeout(r, 500));   // the server listens to us only after this message
+        if (T === "first") { await call("setup", "admin", "Lab-Passw0rd-73!"); await call("login", { username: "admin", password: "Lab-Passw0rd-73!", token: "" });
+          await call("testNotification", { type: "smtp", name: "mail", smtpHost: "127.0.0.1", smtpPort: 1025, smtpSecure: false, smtpIgnoreTLS: true, smtpFrom: "kuma@example.com", smtpTo: "ops@example.com" });
+          const ids = {}; for (const m of M) ids[(await call("add", { ...base, ...m })).monitorID] = m.name;
+          for (let i = 0; i < 40 && Object.keys(beats).length < M.length; i++) await new Promise(r => setTimeout(r, 500));
+          const r = Object.entries(ids).map(([i, n]) => n + "=" + (beats[i] ? beats[i].status : "?") + (beats[i] && beats[i].status !== 1 && n !== "down" ? "(" + beats[i].msg + ")" : "")); console.log(r.join(" "));
+          process.exit(r.every(x => x === "down=0" || (x.endsWith("=1") && !x.startsWith("down"))) ? 0 : 1); }
+        await call("login", { username: "admin", password: "Lab-Passw0rd-73!", token: "" }); await new Promise(r => setTimeout(r, 1500)); console.log("kept", Object.keys(list).length); process.exit(0);
+      } catch (e) { console.log(e.message); process.exit(1); } });
+      s.on("connect_error", e => { console.log(e.message); process.exit(1); });
+  steps:
+  - {path: /api/entry-page, want: entryPage}
+  - {say: closed door to the numbers, path: /metrics, status: 401}
+  - {say: "eight monitors (web, word, port, JSON, mail, MongoDB, MariaDB and one that is down) and a mail", exec: [node, /check.js, first], want: 'http=1.*mongo=1.*down=0', timeout: 60}
+  - {say: numbers with the password, path: /metrics, auth: 'admin:Lab-Passw0rd-73!', want: 'monitor_status\{.*monitor_name="mongo".*\} 1'}
+  - {restart: true}
+  - {say: monitors kept, exec: [node, /check.js, again], want: kept 8, wait: 60}
+nats-exporter:
+  port: 7777
+  needs: [nats]
+  args: [-varz, -connz, -jsz=all, 'http://127.0.0.1:8222']
+  steps: [{path: /metrics, want: 'gnatsd_varz_connections'}, {path: /metrics, want: 'jetstream_server_max_storage'}]
+nats-cli:
+  needs: [nats]
+  env: &natscli {NATS_URL: 'nats://127.0.0.1:4222', NATS_USER: app, NATS_PASSWORD: secret}
+  entry: sleep
+  args: [infinity]
+  steps:
+  - {say: make a stream, exec: [nats, stream, add, SMOKE, --subjects, 'smoke.>', --defaults], want: SMOKE}
+  - {say: write, exec: [nats, pub, smoke.a, hello]}
+  - {say: read it back, exec: [nats, stream, get, SMOKE, '1'], want: hello}
+  - {say: wrong password refused, exec: [nats, --password, wrong, stream, ls], want: '(?i)authorization', may_fail: true}
+
+# The first images of the catalog. They were tested by hand and through their charts at first; since 2026-12-29 also here.
+clamav:
+  volumes: [data:/var/lib/clamav]
+  files: &labvirus {/var/lib/clamav/lab.hdb: "2db97dce3da5fa4950effcc2c0c22fa2:22:Lab-Test-Virus\n"}   # a signature of our own: nothing to download, no real test virus in this file
+  args: &clamd [/usr/sbin/clamd, --foreground=yes, --config-file=/etc/clamd.conf]
+  start: 60
+  steps:
+  - {say: a clean file passes, exec: [bash, -c, "echo hello > /tmp/clean; exec 3<>/dev/tcp/127.0.0.1/3310; printf 'zSCAN /tmp/clean\\0' >&3; tr '\\0' '\\n' <&3"], want: '/tmp/clean: OK'}
+  - {say: the bad file is found, exec: [bash, -c, "echo 'this is the lab virus' > /tmp/bad; exec 3<>/dev/tcp/127.0.0.1/3310; printf 'zSCAN /tmp/bad\\0' >&3; tr '\\0' '\\n' <&3"], want: 'Lab-Test-Virus.* FOUND'}
+clamav-icap:
+  needs: [clamd]
+  volumes: [scan:/scan]
+  files: &icap
+    /icap.sh: |
+      body="$1"; h=$'GET http://x/f HTTP/1.1\r\nHost: x\r\n\r\n'; r=$'HTTP/1.1 200 OK\r\nContent-Length: '${#body}$'\r\n\r\n'
+      exec 3<>/dev/tcp/127.0.0.1/1344
+      printf 'RESPMOD icap://127.0.0.1/avscan ICAP/1.0\r\nHost: 127.0.0.1\r\nEncapsulated: req-hdr=0, res-hdr=%d, res-body=%d\r\n\r\n%s%s%x\r\n%s\r\n0\r\n\r\n' ${#h} $((${#h} + ${#r})) "$h" "$r" ${#body} "$body" >&3
+      timeout 4 cat <&3 | tr -d '\r' | head -30
+  start: 60
+  steps:
+  - {say: a clean file passes, exec: [bash, /icap.sh, hello], want: 'ICAP/1.0 20[04]', may_fail: true}
+  - {say: the bad file is stopped, exec: [bash, /icap.sh, "this is the lab virus\n"], want: 'Lab-Test-Virus', may_fail: true}
+cryptpad:
+  port: 3000
+  start: 120
+  env: {CRYPTPAD_ORIGIN: 'http://localhost:3000', CRYPTPAD_SANDBOX_ORIGIN: 'http://localhost:3001'}
+  volumes: [data:/var/cryptpad]
+  steps: [{path: /, want: CryptPad}, {path: /api/config, want: 'httpUnsafeOrigin.*localhost:3000'}, {path: /pad/, want: '<script'}, {restart: true}, {path: /api/config, want: "httpSafeOrigin.*localhost:3001"}]
+element-web:
+  port: 8080
+  env: {ELEMENT_HOMESERVER_URL: 'https://matrix.example.org', ELEMENT_SERVER_NAME: example.org}
+  steps: [{path: /, want: Element}, {path: /config.json, want: 'https://matrix.example.org.*example.org'}]
+flink:
+  port: 8081
+  env: {FLINK_PROPERTIES: "jobmanager.rpc.address: 127.0.0.1\ntaskmanager.numberOfTaskSlots: 2\nrest.bind-address: 0.0.0.0"}
+  volumes: [log:/opt/flink/log]
+  args: [bash, -c, '/docker-entrypoint.sh taskmanager & exec /docker-entrypoint.sh jobmanager']
+  start: 90
+  steps:
+  - {path: /overview, want: '"slots-available":2'}
+  - {say: a job counts words, exec: [bash, -c, 'flink run /opt/flink/examples/streaming/WordCount.jar'], want: 'Program execution finished', timeout: 120}
+  - {path: /jobs/overview, want: FINISHED}
+gotenberg: &gotenberg
+  port: 3000
+  steps:
+  - {path: /health, want: '"status":"up"', wait: 60}
+  - {say: web page to PDF, image: &curl registry.access.redhat.com/ubi10/ubi-minimal, run: [bash, -c, 'echo "<h1>Good morning</h1>" > /tmp/index.html; curl -sS -F files=@/tmp/index.html http://127.0.0.1:3000/forms/chromium/convert/html | head -c 5'], want: '%PDF-', wait: 30}
+  - {say: table to PDF, image: *curl, run: [bash, -c, 'printf "city,number\nLisbon,1\n" > /tmp/t.csv; curl -sS -F files=@/tmp/t.csv http://127.0.0.1:3000/forms/libreoffice/convert | head -c 5'], want: '%PDF-', wait: 30}
+gotenberg-chromium:
+  port: 3000
+  steps:
+  - {path: /health, want: '"status":"up"', wait: 60}
+  - {say: web page to PDF, image: *curl, run: [bash, -c, 'echo "<h1>Good morning</h1>" > /tmp/index.html; curl -sS -F files=@/tmp/index.html http://127.0.0.1:3000/forms/chromium/convert/html | head -c 5'], want: '%PDF-', wait: 30}
+haproxy:
+  port: 8000
+  needs: [nginx]
+  files: {/etc/haproxy/haproxy.cfg: "defaults\n  mode http\n  timeout connect 5s\n  timeout client 10s\n  timeout server 10s\nfrontend web\n  bind :8000\n  default_backend app\nbackend app\n  option httpchk GET /stub_status\n  server one 127.0.0.1:8080 check\n"}
+  steps: [{say: passes requests on, path: /stub_status, want: Active connections}]
+joomla-fpm:
+  port: 8080
+  web: true
+  needs: [mariadb]
+  volumes: [data:/var/joomla]
+  env: {JOOMLA_DB_HOST: 127.0.0.1, JOOMLA_DB_NAME: app, JOOMLA_DB_USER: app, JOOMLA_DB_PASSWORD: secret, JOOMLA_SITE_NAME: Lab portal, JOOMLA_ADMIN_PASSWORD: lab-Passw0rd-73}
+  before: [{args: [joomla-install], may_fail: true}]
+  start: 60
+  steps:
+  - {path: /, want: Lab portal}
+  - {path: /administrator/index.php, want: mod-login-username, save: {token: 'name="([0-9a-f]{32})" value="1"', ret: 'name="return" value="([^"]+)"'}}
+  - {say: sign in, path: /administrator/index.php, form: true, status: 303, body: {username: admin, passwd: lab-Passw0rd-73, option: com_login, task: login, return: '${ret}', '${token}': '1'}}
+  - {path: /administrator/index.php, want: 'com_cpanel|Home Dashboard'}
+keycloak:
+  port: 8080
+  needs: [postgres]
+  start: 120
+  env: {KC_DB_URL: 'jdbc:postgresql://127.0.0.1/app', KC_DB_USERNAME: app, KC_DB_PASSWORD: secret, KC_HOSTNAME_STRICT: 'false', KC_HTTP_ENABLED: 'true', KC_BOOTSTRAP_ADMIN_USERNAME: admin, KC_BOOTSTRAP_ADMIN_PASSWORD: lab-Passw0rd-1}
+  steps:
+  - &kctoken {say: sign in, path: /realms/master/protocol/openid-connect/token, form: true, body: {grant_type: password, client_id: admin-cli, username: admin, password: lab-Passw0rd-1}, want: access_token, save: {token: '"access_token":"([^"]+)"'}}
+  - {say: make a realm, path: /admin/realms, status: 201, headers: {Authorization: 'Bearer ${token}'}, body: {realm: lab, enabled: true, users: [{username: ana, enabled: true}]}, wait: 1}
+  - {path: /realms/lab/.well-known/openid-configuration, want: authorization_endpoint}
+  - {restart: true}
+  - *kctoken
+  - {say: user kept, path: '/admin/realms/lab/users?username=ana', headers: {Authorization: 'Bearer ${token}'}, want: '"username":"ana"'}
+kube-tools:
+  args: [sleep, infinity]
+  steps:
+  - {say: 'oc, kubectl, helm, jq and yq', exec: [bash, -c, 'oc version --client; kubectl version --client; helm version --short; echo "{\"a\": 5}" | jq .a; printf "b: 6" | yq .b'], want: 'Client Version.*v\d.*5\s+6'}
+  - {say: helm makes and renders a chart, exec: [bash, -c, 'cd /tmp && helm create demo >/dev/null && helm template x demo'], want: 'kind: Deployment'}
+livekit:
+  port: 7880
+  env: {LIVEKIT_KEYS: 'labkey: lab-secret-0123456789-0123456789-0123'}
+  args: [--bind, 0.0.0.0]
+  steps:
+  - {path: /, want: OK}
+  - {say: closed without a key, path: /twirp/livekit.RoomService/ListRooms, body: {}, status: 401}
+  - {say: make a room, path: /twirp/livekit.RoomService/CreateRoom, body: {name: lab}, headers: &lktoken {Authorization: 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJsYWJrZXkiLCJzdWIiOiJsYWIiLCJleHAiOjQxMDI0NDQ4MDAsInZpZGVvIjp7InJvb21DcmVhdGUiOnRydWUsInJvb21MaXN0Ijp0cnVlfX0.nSY6kOdzZsitntExbOFOIH5SntnEb6BaonuollqHWWE'}, want: lab}
+  - {path: /twirp/livekit.RoomService/ListRooms, body: {names: []}, headers: *lktoken, want: '"name":"lab"'}
+mediawiki-fpm:
+  port: 8080
+  web: true
+  needs: [mariadb]
+  volumes: [data:/var/mediawiki]
+  env: {MEDIAWIKI_SERVER: 'http://127.0.0.1', MEDIAWIKI_DB_HOST: 127.0.0.1, MEDIAWIKI_DB_NAME: app, MEDIAWIKI_DB_USER: app, MEDIAWIKI_DB_PASSWORD: secret, MEDIAWIKI_SITE_NAME: Lab wiki, MEDIAWIKI_ADMIN_PASSWORD: lab-Passw0rd-73}
+  before: [{args: [mediawiki-install]}]
+  start: 60
+  steps:
+  - {path: '/api.php?action=query&meta=siteinfo&format=json', want: 'Lab wiki'}
+  - {say: write a page, path: /api.php, form: true, body: {action: edit, title: Lab, text: 'coffee from Lisbon', token: '+\', format: json}, want: Success}
+  - {say: read the page, path: '/index.php?title=Lab', want: 'coffee from Lisbon'}
+memcached:
+  steps: [{say: write and read, image: *curl, run: [bash, -c, 'exec 3<>/dev/tcp/127.0.0.1/11211; printf "set lab 0 60 6\r\ncoffee\r\nget lab\r\nquit\r\n" >&3; cat <&3'], want: 'STORED.*VALUE lab 0 6.*coffee', wait: 20}]
+nginx:
+  port: 8080
+  steps: [{path: /, want: 'it works', status: 200}, {say: hides its version, path: /nothing-here, status: 404, want: 'Server'}]
+phpmyadmin-fpm:
+  port: 8080
+  web: true
+  needs: [mariadb]
+  env: {PMA_HOST: 127.0.0.1}
+  steps:
+  - {path: /, want: phpMyAdmin, save: {token: 'name="token" value="([^"]+)"', set: 'name="set_session" value="([^"]+)"'}}
+  - {say: sign in, path: '/index.php?route=/', form: true, status: 302, body: {pma_username: app, pma_password: secret, server: '1', token: '${token}', set_session: '${set}'}}
+  - {say: the database is listed, path: '/index.php?route=/server/databases', want: 'db=app|>app<'}
+postfix:
+  needs: [mailpit]
+  env: {POSTFIX_RELAYHOST: '[127.0.0.1]:1025', POSTFIX_MYHOSTNAME: mail.example.com}
+  volumes: [spool:/var/spool/postfix]
+  steps:
+  - say: takes a mail
+    image: *curl
+    run:
+    - bash
+    - -c
+    - |
+      exec 3<>/dev/tcp/127.0.0.1/2525; ask() { printf '%s\r\n' "$1" >&3; read -r -t 10 a <&3; echo "$a"; }; read -r -t 10 a <&3; echo "$a"
+      ask "HELO lab"; ask "MAIL FROM:<a@example.com>"; ask "RCPT TO:<b@example.com>"; ask DATA; ask $'From: a@example.com\r\nTo: b@example.com\r\nSubject: Lab mail\r\n\r\nHello\r\n.'
+    want: '^220.*354.*250 2.0.0 Ok: queued'
+    wait: 40
+  - {say: and hands it on, image: *curl, run: [curl, -s, 'http://127.0.0.1:8025/api/v1/messages'], want: 'Lab mail', wait: 30}
+qdrant:
+  port: 6333
+  volumes: [data:/qdrant/storage, snap:/qdrant/snapshots]
+  steps:
+  - {path: /readyz}
+  - {path: /collections/lab, method: PUT, body: {vectors: {size: 3, distance: Cosine}}, want: '"result":true'}
+  - {path: '/collections/lab/points?wait=true', method: PUT, body: {points: [{id: 1, vector: [1, 0, 0], payload: {city: Lisbon}}, {id: 2, vector: [0, 1, 0], payload: {city: Porto}}]}, want: completed}
+  - {restart: true}
+  - {say: finds the nearest, path: /collections/lab/points/query, body: {query: [0.9, 0.1, 0], limit: 1, with_payload: true}, want: Lisbon, wait: 30}
+roundcube-fpm:
+  port: 8080
+  web: true
+  needs: [greenmail]
+  volumes: [data:/var/roundcube]
+  env: {ROUNDCUBEMAIL_DB_TYPE: sqlite, ROUNDCUBEMAIL_DEFAULT_HOST: '127.0.0.1:3143', ROUNDCUBEMAIL_SMTP_SERVER: '127.0.0.1:3025', ROUNDCUBEMAIL_DES_KEY: lab-key-0123456789-abcde}
+  steps:
+  - {path: /, want: Roundcube, save: {token: 'name="_token" value="([^"]+)"'}, wait: 60}
+  - {say: sign in, path: '/?_task=login', form: true, status: 302, body: {_token: '${token}', _task: login, _action: login, _timezone: UTC, _user: ana, _pass: secret}}
+  - {path: '/?_task=mail', want: 'messagelist'}
+seaweedfs:
+  port: 8333
+  volumes: [data:/data]
+  start: 90
+  steps:
+  - {path: /lab, method: PUT}
+  - {path: /lab/hello.txt, method: PUT, body: coffee from Lisbon, wait: 40}
+  - {restart: true}
+  - {say: file kept, path: /lab/hello.txt, want: coffee from Lisbon}
+spark:
+  args: [sleep, infinity]
+  volumes: [work:/opt/spark/work-dir]
+  steps: [{say: calculates pi, exec: [bash, -c, '/opt/spark/bin/spark-submit --master "local[2]" --class org.apache.spark.examples.SparkPi /opt/spark/examples/jars/spark-examples*.jar 20'], want: 'Pi is roughly 3.1', timeout: 150}]
+superset:
+  port: 8088
+  needs: [postgres, valkey]
+  env: {SUPERSET_SECRET_KEY: lab-secret-0123456789-0123456789, SUPERSET_DATABASE_URI: 'postgresql+psycopg2://app:secret@127.0.0.1/app', SUPERSET_REDIS_URL: 'redis://127.0.0.1:6379/0', SUPERSET_COOKIE_SECURE: 'false'}
+  before: [{args: [superset, db, upgrade]}, {args: [superset, fab, create-admin, --username, admin, --firstname, Lab, --lastname, Admin, --email, admin@example.com, --password, lab-Passw0rd-1]}, {args: [superset, init]}]
+  start: 90
+  steps:
+  - {path: /health, want: OK}
+  - {say: sign in, path: /api/v1/security/login, body: {username: admin, password: lab-Passw0rd-1, provider: db, refresh: true}, want: access_token, save: {token: '"access_token": ?"([^"]+)"'}}
+  - {path: /api/v1/chart/, headers: {Authorization: 'Bearer ${token}'}, want: '"count"'}
+synapse:
+  port: 8008
+  volumes: [data:/data]
+  env: {SYNAPSE_SERVER_NAME: lab.example, SYNAPSE_REPORT_STATS: 'no'}
+  before: [{args: [generate]}]
+  start: 60
+  steps:
+  - {path: /_matrix/client/versions, want: versions}
+  - {say: make a user, exec: [register_new_matrix_user, -c, /data/homeserver.yaml, -u, ana, -p, lab-Passw0rd-1, --no-admin, 'http://127.0.0.1:8008'], want: Success}
+  - &mxlogin {say: sign in, path: /_matrix/client/v3/login, body: {type: m.login.password, identifier: {type: m.id.user, user: ana}, password: lab-Passw0rd-1}, want: access_token, save: {token: '"access_token":"([^"]+)"'}}
+  - {say: make a room, path: /_matrix/client/v3/createRoom, body: {name: Lab}, headers: {Authorization: 'Bearer ${token}'}, want: room_id}
+  - {restart: true}
+  - *mxlogin
+  - {say: room kept, path: /_matrix/client/v3/joined_rooms, headers: {Authorization: 'Bearer ${token}'}, want: '"joined_rooms":\["!'}
+traefik:
+  port: 8000
+  needs: [nginx]
+  args: ['--entryPoints.web.address=:8000', '--ping=true', '--entryPoints.traefik.address=:9000', '--providers.file.filename=/etc/lab.yaml', '--global.checkNewVersion=false', '--global.sendAnonymousUsage=false']
+  files: {/etc/lab.yaml: '{http: {routers: {lab: {rule: "PathPrefix(`/stub_status`)", service: lab}}, services: {lab: {loadBalancer: {servers: [{url: "http://127.0.0.1:8080"}]}}}}}'}
+  steps: [{say: passes requests on, path: /stub_status, want: Active connections}, {say: nothing else, path: /other, status: 404}]
+xwiki:
+  port: 8080
+  needs: [postgres]
+  volumes: [data:/var/xwiki]
+  env: {XWIKI_DB_HOST: 127.0.0.1, XWIKI_DB_NAME: app, XWIKI_DB_USER: app, XWIKI_DB_PASSWORD: secret, XWIKI_VALIDATION_KEY: lab-validation-key-0123456789abcdef, XWIKI_ENCRYPTION_KEY: lab-encryption-key-0123456789abcdef}
+  start: 300
+  steps: [{path: /rest/, want: xwiki}, {path: '/rest/wikis', want: '<id>xwiki</id>', wait: 60}]
+php: &php
+  args: [-S, '0.0.0.0:8080', /t.php]
+  port: 8080
+  files: &phpfile
+    /t.php: |
+      <?php $m = array_filter(['intl', 'gd', 'zip', 'pdo_mysql', 'mysqli', 'pdo_pgsql', 'ldap', 'soap', 'bcmath', 'gmp', 'mbstring', 'curl', 'dom', 'openssl', 'redis', 'apcu', 'exif'], fn($e) => !extension_loaded($e));
+      $i = imagecreatetruecolor(20, 20); ob_start(); imagejpeg($i); $j = strlen(ob_get_clean()); $z = new ZipArchive; $z->open('/tmp/t.zip', ZipArchive::CREATE); $z->addFromString('a', 'b'); $z->close();
+      $n = (new NumberFormatter('pt_BR', NumberFormatter::CURRENCY))->format(1234.5); echo $m || !$j || !filesize('/tmp/t.zip') || !str_contains($n, '1.234,50') ? 'missing: ' . implode(' ', $m) . " $j $n" : 'all fine ' . PHP_VERSION, "\n";
+  steps: [{say: 'extensions, picture, archive and money format', path: /, want: all fine}]
+php-fpm:
+  files: *phpfile
+  steps: [{say: 'extensions, picture, archive and money format', exec: [php, /t.php], want: all fine, wait: 20}, {exec: [php-fpm, -t, --fpm-config, /etc/php-fpm.conf], want: 'test is successful'}]

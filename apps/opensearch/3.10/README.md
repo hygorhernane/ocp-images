@@ -8,8 +8,13 @@ OpenShift needs no extra permission: start with `node.store.allow_mmap=false`, o
 |---|---|
 | `/usr/share/opensearch/data` | Indexes: needs a volume |
 | `/usr/share/opensearch/config` | Mount your own `opensearch.yml`, certificates and `opensearch-security/` over it for production |
-| 9200, 9300, 9600 | API, cluster traffic, performance analyzer |
+| 9200, 9300 | API, cluster traffic |
 | `discovery.type=single-node`, `cluster.name`, `node.name`, `discovery.seed_hosts`, `cluster.initial_cluster_manager_nodes` | Any OpenSearch setting, as a variable |
 | `OPENSEARCH_JAVA_OPTS` | Memory, for example `-Xms2g -Xmx2g` |
 | `OPENSEARCH_INITIAL_ADMIN_PASSWORD` | Demo certificates and the `admin` user, for tests |
 | `DISABLE_SECURITY_PLUGIN` | `true`: plain HTTP without login |
+
+Two official plugins are added: `prometheus-exporter` (metrics at `/_prometheus/metrics`, behind the sign-in) and
+`repository-s3` (backups to S3). `curl` and `jq` are there for health checks and setup scripts. The performance
+analyzer is left out: it needs a helper program of its own, and the metrics cover the same. Libraries with known holes are
+replaced by newer versions (`jars.txt`).

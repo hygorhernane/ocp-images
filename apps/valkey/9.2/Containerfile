@@ -1,46 +1,42 @@
-# Valkey (open-source Redis fork) built from the official source release, on UBI 10. Any UID, data in /data.
-ARG BASE_IMAGE=registry.access.redhat.com/ubi10/ubi-minimal:latest
+# Valkey 9.2.2 (open-source Redis fork): Red Hat's hardened build (hi/valkey) plus gawk and curl, which failover scripts
+# need. No package manager. Any UID, read-only root, data in /data.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/valkey:9.2.2
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/valkey:9.2.2-builder
 
-FROM registry.access.redhat.com/ubi10/ubi:latest AS build
-ARG APP_VERSION
-ARG APP_SHA256
-RUN dnf -y install --setopt=install_weak_deps=0 gcc make openssl-devel tar gzip && dnf clean all
-WORKDIR /src
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+USER 0
+COPY --from=runtime / /rootfs/
 RUN set -eux; \
-    test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; exit 1; }; \
-    curl -fsSL -o valkey.tar.gz "https://github.com/valkey-io/valkey/archive/refs/tags/${APP_VERSION}.tar.gz"; \
-    echo "${APP_SHA256}  valkey.tar.gz" | sha256sum -c -; \
-    tar -xzf valkey.tar.gz --strip-components=1; \
-    make -j"$(nproc)" BUILD_TLS=yes USE_SYSTEMD=no; \
-    make PREFIX=/out install; \
-    cp COPYING /out/COPYING
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      gawk curl; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf* /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf; \
+    install -d -m 2775 -o 65532 -g 0 /rootfs/data
+COPY rootfs/ /rootfs/
+RUN chmod -R a+rX /rootfs/etc/valkey && chmod 0755 /rootfs/usr/local/bin/valkey-entrypoint
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
 
-FROM ${BASE_IMAGE}
-ARG APP_VERSION
-ARG REVISION=2
-COPY --from=build /out/bin/ /usr/local/bin/
-COPY --from=build /out/COPYING /usr/share/licenses/valkey/COPYING
-COPY rootfs/ /
-RUN microdnf -y install --nodocs --setopt=install_weak_deps=0 shadow-utils \
- && useradd -u 1001 -g 0 -d /data -M -s /sbin/nologin valkey \
- && microdnf -y remove shadow-utils && microdnf clean all && rm -rf /var/cache/* /var/log/dnf* \
- && install -d -m 2775 -o 1001 -g 0 /data \
- && chmod 0755 /usr/local/bin/valkey-entrypoint
-
+FROM scratch
+ARG APP_VERSION=9.2.2
+ARG REVISION=3
+COPY --from=builder /rootfs/ /
 LABEL org.opencontainers.image.title="valkey" \
       org.opencontainers.image.version="${APP_VERSION}" \
-      org.opencontainers.image.description="Valkey ${APP_VERSION} built from source on UBI 10, non-root" \
+      org.opencontainers.image.description="Valkey ${APP_VERSION} on Red Hat Hardened Images, non-root" \
       org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
       org.opencontainers.image.licenses="BSD-3-Clause" \
       org.opencontainers.image.vendor="Hygor Hernane" \
       name="valkey" version="${APP_VERSION}" release="${REVISION}" \
       summary="Valkey ${APP_VERSION}" \
-      description="Valkey ${APP_VERSION} key-value store, built from the official source release with TLS. Any UID; data in /data." \
+      description="Valkey ${APP_VERSION} key-value store, Red Hat's hardened build with TLS. No package manager, runs as any UID; data in /data." \
       io.k8s.display-name="Valkey ${APP_VERSION}" \
       io.openshift.expose-services="6379:valkey" \
       io.openshift.tags="valkey,redis,cache,key-value"
 
-USER 1001
+ENV HOME=/tmp TZ=UTC
+USER 65532
 WORKDIR /data
 VOLUME /data
 EXPOSE 6379

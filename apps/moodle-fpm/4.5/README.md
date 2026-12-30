@@ -2,7 +2,7 @@
 
 Moodle 4.5 LTS on [php-fpm 8.3](../../php-fpm/8.3) (hardened PHP-FPM on Red Hat's Hummingbird packages: no shell, no
 package manager). Moodle 4.5 supports PHP 8.1 to 8.3; 8.3 has security fixes until the end of 2027. Serves FastCGI
-on port 9000; a web server (the generic [nginx](../../nginx/1.26) image with `nginx-site.conf` from this folder, or
+on port 9000; a web server (the generic [nginx](../../nginx/1.30) image with `nginx-site.conf` from this folder, or
 your own) sits in front. Code is read-only; data goes to `/var/moodledata`.
 
 Differences from [moodle-fpm 5.3](../5.3): Moodle 4.5 ships its third-party libraries in `lib/` (no Composer step),

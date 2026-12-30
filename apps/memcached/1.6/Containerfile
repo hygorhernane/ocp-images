@@ -1,23 +1,37 @@
-# memcached from UBI 10 packages. Any UID, port 11211. Settings by arguments, e.g. -m 256 -c 2048.
-ARG BASE_IMAGE=registry.access.redhat.com/ubi10/ubi-minimal:latest
-FROM ${BASE_IMAGE}
+# memcached 1.6: Red Hat's hardened build (hi/memcached), without its Perl helper script and Perl itself. No shell, no
+# package manager. Any UID, port 11211. Settings by arguments, e.g. -m 256 -c 2048.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/memcached:1.6
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/memcached:1.6-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+USER 0
+COPY --from=runtime / /rootfs/
+RUN set -eux; rm /rootfs/usr/bin/memcached-tool; \
+    rpm --root /rootfs -e --nodeps --noscripts $(rpm --root /rootfs -qa 'perl*' groff-base); \
+    rm -rf /rootfs/usr/share/perl5 /rootfs/usr/lib64/perl5 /rootfs/var/log/dnf* /rootfs/var/cache/*; \
+    ! find /rootfs -name 'perl*' -path '*/bin/*' | grep -q .
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
 ARG APP_VERSION=1.6
-ARG REVISION=2
-RUN microdnf -y install --nodocs --setopt=install_weak_deps=0 memcached \
- && microdnf clean all && rm -rf /var/cache/* /var/log/dnf*
+ARG REVISION=3
+COPY --from=builder /rootfs/ /
 LABEL org.opencontainers.image.title="memcached" \
       org.opencontainers.image.version="${APP_VERSION}" \
-      org.opencontainers.image.description="memcached ${APP_VERSION} from UBI 10, non-root" \
+      org.opencontainers.image.description="memcached ${APP_VERSION} on Red Hat Hardened Images, non-root" \
       org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
       org.opencontainers.image.licenses="BSD-3-Clause" \
       org.opencontainers.image.vendor="Hygor Hernane" \
       name="memcached" version="${APP_VERSION}" release="${REVISION}" \
       summary="memcached ${APP_VERSION}" \
-      description="memcached ${APP_VERSION} from UBI 10 packages. Runs as any UID on port 11211." \
+      description="memcached ${APP_VERSION} Red Hat's hardened build. No shell, no package manager, runs as any UID on port 11211." \
       io.k8s.display-name="memcached ${APP_VERSION}" \
       io.openshift.expose-services="11211:memcached" \
       io.openshift.tags="memcached,cache"
-USER 1001
+ENV HOME=/tmp TZ=UTC
+USER 65532
 EXPOSE 11211
 ENTRYPOINT ["/usr/bin/memcached"]
 CMD ["-m", "128", "-c", "1024", "-p", "11211", "-U", "0"]

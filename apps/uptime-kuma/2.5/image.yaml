@@ -1,6 +1,6 @@
 name: uptime-kuma
 version: "2.5.13"
-revision: 2
+revision: 3
 base: registry.access.redhat.com/hi/nodejs:24   # Red Hat Hardened Images; builder: 24-builder
 platforms: [linux/amd64, linux/arm64]
 upstream: https://uptime.kuma.pet

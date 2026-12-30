@@ -20,6 +20,8 @@ RUN set -eu; \
     dnf -y install --installroot /rootfs --releasever 10 --nodocs --setopt=install_weak_deps=0 \
       --setopt=reposdir=/etc/yum.repos.d "coolwsd-${APP_VERSION}" "CODE-brand-${APP_VERSION}"; \
     rpm --root /rootfs -q --qf '%{NAME} %{RSAHEADER:pgpsig}\n' coolwsd collaboraoffice-ure | tee /dev/stderr | grep -ci 'key id d8915e456e7c440e' | grep -qx 2; \
+    : "needed only while installing, or only by tools that were needed while installing"; \
+    rpm --root /rootfs -e --nodeps --noscripts $(rpm --root /rootfs -qa --qf '%{name}\n' | grep -xE 'shadow-utils|cpio|gnutls|libidn2|libunistring|libsemanage|audit-libs|pam-libs|libeconf|libcap-ng|p11-kit.*|libtasn1|alternatives|findutils'); \
     dnf --installroot /rootfs clean all; \
     rm -rf /rootfs/var/cache/* /rootfs/var/log/dnf* /rootfs/usr/share/doc /rootfs/usr/share/man \
            /rootfs/etc/yum.repos.d/collabora-code.repo /rootfs/etc/coolwsd/proof_key* \
@@ -27,7 +29,7 @@ RUN set -eu; \
 
 FROM scratch
 ARG APP_VERSION
-ARG REVISION=2
+ARG REVISION=3
 COPY --from=rootfs /rootfs/ /
 COPY rootfs/ /
 USER 0

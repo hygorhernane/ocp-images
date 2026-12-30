@@ -1,0 +1,8 @@
+name: redis-exporter
+version: "1.101.0"
+revision: 1
+base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/oliver006/redis_exporter
+license: MIT
+sha256: 64a55e76fc32547077cf5c43f6bb9db328a7ae39faa3ecd96a178f0f2b22f82a   # GitHub source archive of the commit behind v1.101.0

@@ -1,7 +1,7 @@
 name: jitsi-jvb
 version: "11653"          # Jitsi Meet stable release (stable/jitsi-meet_11653)
-revision: 2
-base: registry.access.redhat.com/ubi10/openjdk-21-runtime:latest
+revision: 4
+base: registry.access.redhat.com/hi/openjdk:21-runtime
 platforms: [linux/amd64, linux/arm64]
 upstream: https://jitsi.org/meet
 license: Apache-2.0

@@ -14,6 +14,8 @@ COPY rootfs/ /rootfs/
 RUN set -eux; dnf -y install --installroot /rootfs --releasever 10 --nodocs --setopt=install_weak_deps=0 --setopt=reposdir=/etc/yum.repos.d \
       glibc-minimal-langpack coreutils-single bash ca-certificates java-21-openjdk-headless graphviz fontconfig google-noto-sans-vf-fonts dejavu-sans-fonts; \
     dnf --installroot /rootfs clean all; rm -rf /rootfs/var/cache/* /rootfs/var/log/dnf* /rootfs/var/lib/dnf /rootfs/usr/share/doc /rootfs/usr/share/man; \
+    rm -f /rootfs/usr/lib64/graphviz/libgvplugin_{gs,poppler,rsvg,gdk,gtk,xlib,webp,gd,lasi,devil,visio}.so*; \
+    rpm --root /rootfs -e --nodeps --noscripts $(rpm --root /rootfs -qa --qf '%{name}\n' | grep -xE 'libgs|poppler.*|adobe-mappings.*|google-droid-sans-fonts|gnupg2|gpgme.*|libassuan|libksba|npth|libgcrypt|libgpg-error|tpm2-tss|librsvg2|rsvg-pixbuf-loader|gdk-pixbuf2|shared-mime-info|cups-.*|avahi-libs|alsa-lib|libcurl.*|openldap|cyrus-sasl-lib|libssh.*|libfido2|libcbor|krb5-libs|libverto|keyutils-libs|libcom_err|libpsl|publicsuffix.*|libnghttp2|libevent|gnutls|jbig2dec-libs|libijs|libpaper|openjpeg2|lcms2|gd|libtiff|libwebp|jbigkit-libs|liblerc|libXpm|cairo-gobject|dbus.*|shadow-utils|libsemanage|audit-libs|pam-libs|libcap-ng|libeconf|lksctp-tools|findutils|gdbm-libs|json-c'); \
     chroot /rootfs dot -c; echo 'digraph { a -> b }' | chroot /rootfs dot -Tsvg | grep -q '<svg'; \
     mkdir -p /rootfs/opt/kroki; curl -fsSL -o /rootfs/opt/kroki/kroki.jar "https://github.com/yuzutech/kroki/releases/download/v${APP_VERSION}/kroki-standalone-server-v${APP_VERSION}.jar"; \
     echo "$APP_SHA256  /rootfs/opt/kroki/kroki.jar" | sha256sum -c -; \
@@ -26,7 +28,7 @@ RUN set -eux; dnf -y install --installroot /rootfs --releasever 10 --nodocs --se
 
 FROM scratch
 ARG APP_VERSION=0.39.0
-ARG REVISION=1
+ARG REVISION=2
 COPY --from=build /rootfs/ /
 LABEL org.opencontainers.image.title="kroki" \
       org.opencontainers.image.version="${APP_VERSION}" \

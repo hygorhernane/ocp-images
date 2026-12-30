@@ -1,7 +1,7 @@
 # jitsi-jicofo (Jitsi Meet stable-11653)
 
-Jicofo, the Jitsi conference focus (starts each meeting and assigns it to a videobridge), on Red Hat's OpenJDK 21
-runtime (UBI 10), from Jitsi's signed package. Health on 8888 (`/about/health`), statistics at `/stats`. Any UID.
+Jicofo, the Jitsi conference focus (starts each meeting and assigns it to a videobridge), on Red Hat's hardened OpenJDK 21,
+from Jitsi's signed package. Health on 8888 (`/about/health`), statistics at `/stats`. Any UID.
 
 | Variable | Default |
 |---|---|

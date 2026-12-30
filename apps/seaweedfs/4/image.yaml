@@ -1,7 +1,8 @@
 name: seaweedfs
 version: "4.59"
-revision: 3
-base: registry.access.redhat.com/ubi10/ubi-minimal:latest
+revision: 5
+base: registry.access.redhat.com/hi/static:latest
 platforms: [linux/amd64, linux/arm64]
 upstream: https://github.com/seaweedfs/seaweedfs
 license: Apache-2.0
+sha256: 7df280df5031b578ff9c8f6320e743ef92fa7d671d20e001c603c4e08d2753aa   # GitHub source archive of the commit behind 4.59

@@ -1,0 +1,45 @@
+# redis_exporter 1.101.0: Prometheus metrics of Valkey and Redis.
+# Built from the project's source with a current Go, because its own release program carries known holes of an older one.
+# Go's checksum database checks every module. On Red Hat's empty hardened base (hi/static): no shell, no package manager.
+# Runs as any UID with a read-only root; keeps nothing on disk.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS build
+ARG TARGETARCH=amd64
+ARG GO_VERSION=1.27.5
+ARG APP_VERSION=1.101.0
+ARG APP_COMMIT=d5756d0832df0feb52f45cb165a5391bf3d657ab
+ARG APP_SHA256=64a55e76fc32547077cf5c43f6bb9db328a7ae39faa3ecd96a178f0f2b22f82a
+RUN microdnf -y install --nodocs tar gzip && microdnf clean all
+RUN set -eu; case "$TARGETARCH" in \
+      amd64) sum=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;; \
+      arm64) sum=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o /tmp/go.tgz "https://go.dev/dl/go${GO_VERSION}.linux-${TARGETARCH}.tar.gz"; \
+    echo "$sum  /tmp/go.tgz" | sha256sum -c -; tar -C /usr/local -xzf /tmp/go.tgz; rm /tmp/go.tgz
+ENV PATH=/usr/local/go/bin:/usr/bin GOTOOLCHAIN=local CGO_ENABLED=0
+RUN set -eux; mkdir -p /src /rootfs/usr/local/bin /rootfs/usr/share/licenses/redis-exporter; cd /src; \
+    curl -fsSL -o /tmp/app.tgz "https://github.com/oliver006/redis_exporter/archive/${APP_COMMIT}.tar.gz"; \
+    echo "${APP_SHA256}  /tmp/app.tgz" | sha256sum -c -; tar -xzf /tmp/app.tgz --strip-components=1; \
+    go build -trimpath -ldflags="-s -w -X main.BuildVersion=v${APP_VERSION} -X main.BuildCommitSha=${APP_COMMIT}" -o /rootfs/usr/local/bin/redis_exporter .; \
+    cp LICENSE /rootfs/usr/share/licenses/redis-exporter/
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=1.101.0
+ARG REVISION=1
+COPY --from=build /rootfs/ /
+LABEL org.opencontainers.image.title="redis-exporter" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="redis_exporter ${APP_VERSION} on Red Hat Hardened Images, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="redis-exporter" version="${APP_VERSION}" release="${REVISION}" \
+      summary="redis_exporter ${APP_VERSION}, Prometheus metrics of Valkey and Redis" \
+      description="The redis_exporter program, built from source, on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="redis_exporter ${APP_VERSION}" \
+      io.openshift.tags="valkey,redis,prometheus,exporter" \
+      io.openshift.expose-services="9121:metrics"
+ENV HOME=/tmp TZ=UTC
+EXPOSE 9121
+USER 65532
+ENTRYPOINT ["/usr/local/bin/redis_exporter"]

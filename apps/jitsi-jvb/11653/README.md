@@ -1,6 +1,6 @@
 # jitsi-jvb (Jitsi Meet stable-11653)
 
-Jitsi Videobridge, which forwards each meeting's audio and video, on Red Hat's OpenJDK 21 runtime (UBI 10), from
+Jitsi Videobridge, which forwards each meeting's audio and video, on Red Hat's hardened OpenJDK 21, from
 Jitsi's signed package. Media on UDP (default 10000), bridge websocket on 9090 (behind jitsi-web), health and
 statistics on 8080 (`/about/health`, `/debug/stats`). Any UID.
 

@@ -41,12 +41,16 @@ RUN set -eux; chmod 0755 /usr/local/bin/composer; cd /src/moodle; \
       php /usr/local/bin/composer install --no-dev --classmap-authoritative --no-interaction --no-progress \
         --ignore-platform-req=ext-zip; \
     # (zip is built from PECL in the php image, not in this builder; the final image has it)
+    COMPOSER_HOME=/tmp/composer COMPOSER_ALLOW_SUPERUSER=1 \
+      php /usr/local/bin/composer require --update-no-dev --update-with-dependencies --classmap-authoritative --no-interaction --no-progress \
+        --ignore-platform-req=ext-zip mtdowling/jmespath.php:2.9.1 aws/aws-sdk-php:3.371.4 guzzlehttp/guzzle:7.15.2 guzzlehttp/psr7:2.13.0 \
+        guzzlehttp/promises:2.5.1 'symfony/filesystem:^7.4'; \
     test -f vendor/composer/installed.json; rm -rf /tmp/composer; \
     chmod -R u=rwX,g=rX,o=rX vendor
 
 FROM ${BASE_IMAGE}
 ARG APP_VERSION
-ARG REVISION=4
+ARG REVISION=5
 COPY --from=deps --chown=0:0 /src/moodle/ /var/www/html/
 COPY rootfs/ /
 # Data folder: owned by group 0 and group-writable, so any OpenShift UID can write to it. (The base has no shell,

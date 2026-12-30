@@ -1,7 +1,7 @@
 name: jitsi-web
 version: "11653"          # Jitsi Meet stable release (stable/jitsi-meet_11653)
-revision: 2
-base: quay.io/hygorhernane/nginx:1.26
+revision: 3
+base: quay.io/hygorhernane/nginx:1.30
 platforms: [linux/amd64, linux/arm64]
 upstream: https://jitsi.org/meet
 license: Apache-2.0

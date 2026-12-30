@@ -1,6 +1,6 @@
 # mysqld-exporter 0.21
 
-mysqld_exporter 0.21.0, Prometheus metrics of MySQL and MariaDB. It's the project's own release program, checked against its published checksum, on Red Hat's empty hardened base. No shell, no package manager; runs as any UID with a read-only root.
+mysqld_exporter 0.21.0, Prometheus metrics of MySQL and MariaDB. It's built from the project's source (checked against its checksum) with a current Go, on Red Hat's empty hardened base. No shell, no package manager; runs as any UID with a read-only root.
 
 | Port / variable | What |
 |---|---|

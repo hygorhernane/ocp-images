@@ -1,0 +1,46 @@
+# Agent for Jenkins 2.580.3: runs the steps of a build in a pod of its own.
+# The agent program comes out of the Jenkins release itself (SHA-256 pinned), so both always fit. On Red Hat's hardened OpenJDK 21. No package manager. Runs as any UID.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/openjdk:21-runtime-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+ARG APP_VERSION=2.580.3
+ARG APP_SHA256=39f69dbd41d78b050183684f81e2eb581bf032ed1c529e5d8fa8884b5fd062e2
+USER 0
+RUN dnf -y install --setopt=install_weak_deps=0 unzip findutils && dnf clean all
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      bash coreutils findutils grep sed gawk diffutils procps-ng git-core hostname openssh-clients curl jq tar gzip unzip which; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf* /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+RUN set -eux; cd /tmp; \
+    curl -fsSL -o jenkins.war "https://get.jenkins.io/war-stable/${APP_VERSION}/jenkins.war"; echo "$APP_SHA256  jenkins.war" | sha256sum -c -; \
+    mkdir -p /rootfs/opt/jenkins; unzip -p jenkins.war 'WEB-INF/lib/remoting-*.jar' > /rootfs/opt/jenkins/agent.jar; chmod 0644 /rootfs/opt/jenkins/agent.jar; \
+    java -jar /rootfs/opt/jenkins/agent.jar -version; \
+    mkdir -p /rootfs/home/jenkins/agent; chgrp -R 0 /rootfs/home/jenkins; chmod -R 0775 /rootfs/home/jenkins
+COPY rootfs/ /rootfs/
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=2.580.3
+ARG REVISION=1
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="jenkins-agent" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Agent for Jenkins ${APP_VERSION} on Red Hat's hardened OpenJDK 21, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="jenkins-agent" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Agent for Jenkins ${APP_VERSION}: runs the steps of a build" \
+      description="Jenkins agent on Red Hat's hardened OpenJDK 21, with Git, curl and jq. No package manager, runs as any UID." \
+      io.k8s.display-name="Jenkins agent ${APP_VERSION}" \
+      io.openshift.tags="jenkins,ci,agent"
+ENV HOME=/home/jenkins LANG=C.UTF-8 TZ=UTC JAVA_HOME=/usr/lib/jvm/java-21-openjdk PATH=/usr/local/bin:/usr/bin
+WORKDIR /home/jenkins/agent
+VOLUME /home/jenkins/agent
+USER 65532
+ENTRYPOINT ["/usr/local/bin/jenkins-agent"]

@@ -25,10 +25,13 @@ RUN set -eux; git init -q /src; cd /src; \
     test "$(git rev-parse HEAD)" = "${ODOO_COMMIT}"; rm -rf .git .github .tx debian setup/win32 doc
 
 # Python packages: Odoo's own pins for this Python version.
+# Odoo pins old versions of some libraries; security.txt raises the ones with serious known holes.
+COPY security.txt /tmp/security.txt
 RUN set -eux; python${PY_RELEASE} -m venv /opt/odoo/venv; \
     /opt/odoo/venv/bin/pip install --no-cache-dir --upgrade pip; \
     /opt/odoo/venv/bin/pip install --no-cache-dir -r /src/requirements.txt; \
-    /opt/odoo/venv/bin/pip uninstall -y pip; \
+    /opt/odoo/venv/bin/pip install --no-cache-dir -r /tmp/security.txt; /opt/odoo/venv/bin/pip check; \
+    /opt/odoo/venv/bin/pip uninstall -y pip; rm -rf /src/setup/iot_box_builder /opt/odoo/venv/lib/python*/site-packages/slapdtest; \
     echo /opt/odoo/src > "$(/opt/odoo/venv/bin/python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')/odoo-src.pth"; \
     find /opt/odoo/venv -name '__pycache__' -prune -exec rm -rf {} +
 
@@ -57,7 +60,7 @@ RUN set -eux; \
     ! find /rootfs \( -path '*/bin/sh' -o -path '*/bin/bash' -o -path '*/bin/dnf*' -o -path '*/bin/microdnf' \) | grep -q .
 
 FROM scratch
-ARG REVISION=2
+ARG REVISION=3
 ARG APP_VERSION=20.0
 COPY --from=builder /rootfs/ /
 LABEL org.opencontainers.image.title="odoo" \

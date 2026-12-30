@@ -21,7 +21,7 @@ podman run --rm --pod glpi -v glpi:/var/glpi quay.io/hygorhernane/glpi-fpm:12.0 
   php bin/console db:install --db-host=127.0.0.1 --db-name=glpi --db-user=glpi --db-password=glpi --no-interaction
 podman run -d --pod glpi -v glpi:/var/glpi quay.io/hygorhernane/glpi-fpm:12.0
 podman run -d --pod glpi --mount type=image,source=quay.io/hygorhernane/glpi-fpm:12.0,destination=/app \
-  -v ./nginx-site.conf:/etc/nginx/conf.d/default.conf:ro quay.io/hygorhernane/nginx:1.26
+  -v ./nginx-site.conf:/etc/nginx/conf.d/default.conf:ro quay.io/hygorhernane/nginx:1.30
 ```
 
 GLPI allows session cookies only over HTTPS. Put a TLS proxy in front (an OpenShift Route does this), or for a

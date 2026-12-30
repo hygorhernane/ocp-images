@@ -1,11 +1,11 @@
 name: gotenberg
-version: "9.18.0"
-revision: 1
+version: "9.18.1"
+revision: 2
 base: registry.access.redhat.com/ubi10/ubi-minimal:latest
 platforms: [linux/amd64, linux/arm64]
 upstream: https://gotenberg.dev
 license: MIT
-commit: 4fa85056e9f222ba2bc136ed637384b35abb6efc   # tag v9.18.0 of github.com/gotenberg/gotenberg
+commit: 400a76d29fd17d1411c52a90a71d0d5334bdc807   # tag v9.18.1 of github.com/gotenberg/gotenberg
 lok: "0.0.25"                                      # github.com/gotenberg/lok tag v0.0.25, commit 18009b941e3c61f03e843cd228b85ac56ef2bcc1
 go: "1.27.5"                                       # go.dev tarballs, checksums pinned in the Containerfile
 libreoffice: "26.8.4"                              # The Document Foundation RPMs; signatures checked with key C2839ECAD9408FBE9531C3E9F434A1EFAFEEAEA3, sha256 pinned

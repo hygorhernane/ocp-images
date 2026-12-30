@@ -1,7 +1,7 @@
 # Homer 26.12.4: start page with links to the services of an organisation. The project's own web files (SHA-256
 # pinned) served by our nginx image on port 8080. Nothing is stored on the server. Runs as any UID with a read-
 # only root.
-ARG BASE_IMAGE=quay.io/hygorhernane/nginx:1.26
+ARG BASE_IMAGE=quay.io/hygorhernane/nginx:1.30
 
 FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
 ARG APP_VERSION=26.12.4
@@ -14,20 +14,19 @@ RUN set -eux; curl -fsSLo d "https://github.com/bastienwirtz/homer/releases/down
 
 FROM ${BASE_IMAGE}
 ARG APP_VERSION=26.12.4
-ARG REVISION=1
-USER 0
+ARG REVISION=2
 COPY --from=fetch /src/w/ /usr/share/homer/
 COPY rootfs/ /
-USER 1001
+USER 65532
 LABEL org.opencontainers.image.title="homer" \
       org.opencontainers.image.version="${APP_VERSION}" \
-      org.opencontainers.image.description="Homer ${APP_VERSION} on nginx, UBI 10, non-root" \
+      org.opencontainers.image.description="Homer ${APP_VERSION} on hardened nginx, non-root" \
       org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.vendor="Hygor Hernane" \
       name="homer" version="${APP_VERSION}" release="${REVISION}" \
       summary="Homer ${APP_VERSION}, start page with links to the services of an organisation" \
-      description="Homer served by nginx on UBI 10. Any UID, read-only root." \
+      description="Homer served by Red Hat's hardened nginx. Any UID, read-only root." \
       io.k8s.display-name="Homer ${APP_VERSION}" \
       io.openshift.tags="homer,start-page,portal,static" \
       io.openshift.expose-services="8080:http"

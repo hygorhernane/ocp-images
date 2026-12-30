@@ -1,27 +1,25 @@
-# HAProxy from UBI 10 packages. Any UID, no added capabilities: binds 8080/8443 (not 80/443), logs to stdout.
-# Mount your own /etc/haproxy/haproxy.cfg (ConfigMap).
-ARG BASE_IMAGE=registry.access.redhat.com/ubi10/ubi-minimal:latest
+# HAProxy 3.0: Red Hat's hardened build (hi/haproxy). No shell, no package manager. Any UID, no added capabilities: binds
+# 8080/8443 (not 80/443), logs to stdout. Mount your own /etc/haproxy/haproxy.cfg (ConfigMap).
+ARG BASE_IMAGE=registry.access.redhat.com/hi/haproxy:3.0
 FROM ${BASE_IMAGE}
 ARG APP_VERSION=3.0
-ARG REVISION=2
-RUN microdnf -y install --nodocs --setopt=install_weak_deps=0 haproxy \
- && microdnf clean all && rm -rf /var/cache/* /var/log/dnf* \
- && setcap -r /usr/sbin/haproxy 2>/dev/null || true
+ARG REVISION=3
 COPY rootfs/ /
 LABEL org.opencontainers.image.title="haproxy" \
       org.opencontainers.image.version="${APP_VERSION}" \
-      org.opencontainers.image.description="HAProxy ${APP_VERSION} from UBI 10, non-root" \
+      org.opencontainers.image.description="HAProxy ${APP_VERSION} on Red Hat Hardened Images, non-root" \
       org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
       org.opencontainers.image.licenses="GPL-2.0-or-later" \
       org.opencontainers.image.vendor="Hygor Hernane" \
       name="haproxy" version="${APP_VERSION}" release="${REVISION}" \
       summary="HAProxy ${APP_VERSION}" \
-      description="HAProxy ${APP_VERSION} load balancer from UBI 10 packages. Any UID, no file capabilities, ports 8080/8443." \
+      description="HAProxy ${APP_VERSION} load balancer, Red Hat's hardened build. No shell, no package manager. Any UID, ports 8080/8443." \
       io.k8s.display-name="HAProxy ${APP_VERSION}" \
       io.openshift.expose-services="8080:http" \
       io.openshift.tags="haproxy,load-balancer,proxy"
-USER 1001
+ENV HOME=/tmp TZ=UTC
+USER 65532
 EXPOSE 8080 8443
 STOPSIGNAL SIGUSR1
-ENTRYPOINT ["/usr/sbin/haproxy"]
+ENTRYPOINT ["/usr/bin/haproxy"]
 CMD ["-W", "-db", "-f", "/etc/haproxy/haproxy.cfg"]

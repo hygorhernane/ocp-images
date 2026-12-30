@@ -1,39 +1,50 @@
-# LiveKit WebRTC media server (SFU) 1.14.1: the upstream release binary (SHA-256 pinned per architecture, from the GitHub release)
-# on UBI 10 minimal. Any UID.
-ARG BASE_IMAGE=registry.access.redhat.com/ubi10/ubi-minimal:latest
+# LiveKit WebRTC media server (SFU) 1.14.1 on Red Hat's empty hardened base (hi/static): no shell, no
+# package manager. Any UID, read-only root.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
 
-FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
+# Built from the project's source with a current Go, because its own release program carries known holes of an older one.
+# Go's checksum database checks every module.
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS build
 ARG TARGETARCH=amd64
+ARG GO_VERSION=1.27.5
 ARG APP_VERSION=1.14.1
-ARG SHA256_amd64=29343c0fec9fd0ef87e68fd339eb7aae4b8c9c22217db7b5695bb0290f91eb54
-ARG SHA256_arm64=b1c0e69aee187f43b31bf819abd269458a1d592cea10a6b2e7b839739740d21b
-RUN microdnf -y install tar gzip && microdnf clean all
-WORKDIR /out
-RUN set -eux; sum=$(eval echo "\$SHA256_${TARGETARCH}"); \
-    curl -fsSLo app.tgz "https://github.com/livekit/livekit/releases/download/v${APP_VERSION}/livekit_${APP_VERSION}_linux_${TARGETARCH}.tar.gz"; \
-    echo "$sum  app.tgz" | sha256sum -c -; \
-    tar -xzf app.tgz livekit-server; rm app.tgz; chmod 0755 livekit-server
+ARG APP_COMMIT=8a74bad9688b94282ffb8f511a1f6645738886d1
+ARG APP_SHA256=260fb749115fdd6e51c0ca5727f2a45651261ac7c78dcc9bc60258413910d4ff
+RUN microdnf -y install --nodocs tar gzip && microdnf clean all
+RUN set -eu; case "$TARGETARCH" in \
+      amd64) sum=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;; \
+      arm64) sum=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o /tmp/go.tgz "https://go.dev/dl/go${GO_VERSION}.linux-${TARGETARCH}.tar.gz"; \
+    echo "$sum  /tmp/go.tgz" | sha256sum -c -; tar -C /usr/local -xzf /tmp/go.tgz; rm /tmp/go.tgz
+ENV PATH=/usr/local/go/bin:/usr/bin GOTOOLCHAIN=local CGO_ENABLED=0
+RUN set -eux; mkdir -p /src /out /licenses; cd /src; \
+    curl -fsSL -o /tmp/app.tgz "https://github.com/livekit/livekit/archive/${APP_COMMIT}.tar.gz"; \
+    echo "${APP_SHA256}  /tmp/app.tgz" | sha256sum -c -; tar -xzf /tmp/app.tgz --strip-components=1; \
+    go get golang.org/x/net@v0.65.0; \
+    go build -trimpath -ldflags="-s -w" -o /out/livekit-server ./cmd/server; \
+    cp LICENSE* /licenses/
 
 FROM ${BASE_IMAGE}
 ARG APP_VERSION=1.14.1
-ARG REVISION=2
-COPY --from=fetch /out/ /usr/local/bin/
+ARG REVISION=4
+COPY --from=build /out/ /usr/local/bin/
+COPY --from=build /licenses/ /usr/share/licenses/livekit/
 COPY rootfs/ /
-USER 0
-USER 1001
 LABEL org.opencontainers.image.title="livekit" \
       org.opencontainers.image.version="${APP_VERSION}" \
-      org.opencontainers.image.description="LiveKit WebRTC media server (SFU) ${APP_VERSION} on UBI 10, non-root" \
+      org.opencontainers.image.description="LiveKit WebRTC media server (SFU) ${APP_VERSION} on Red Hat Hardened Images, non-root" \
       org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.vendor="Hygor Hernane" \
       name="livekit" version="${APP_VERSION}" release="${REVISION}" \
       summary="LiveKit WebRTC media server (SFU) ${APP_VERSION}" \
-      description="LiveKit WebRTC media server (SFU) ${APP_VERSION}, upstream release binary on UBI 10 minimal. Any UID." \
+      description="LiveKit WebRTC media server (SFU) ${APP_VERSION}, built from source, on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
       io.k8s.display-name="livekit ${APP_VERSION}" \
       io.openshift.expose-services="7880:http" \
       io.openshift.tags="livekit,webrtc,sfu,video"
-ENV HOME=/tmp
+ENV HOME=/tmp TZ=UTC
 EXPOSE 7880 7881 7882/udp
+USER 65532
 ENTRYPOINT ["/usr/local/bin/livekit-server"]
 CMD ["--config", "/etc/livekit/livekit.yaml"]

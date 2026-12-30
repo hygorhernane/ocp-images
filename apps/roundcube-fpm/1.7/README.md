@@ -2,7 +2,7 @@
 
 [Roundcube Webmail](https://roundcube.net) 1.7 on [php-fpm](../../php-fpm/8.5) (Red Hat's hardened PHP-FPM 8.5; no
 shell, no package manager; the start-up script is PHP), from the "complete" release package. Serves FastCGI on port
-9000; the generic [nginx](../../nginx/1.26) image sits in front with [`nginx-site.conf`](nginx-site.conf) and reads
+9000; the generic [nginx](../../nginx/1.30) image sits in front with [`nginx-site.conf`](nginx-site.conf) and reads
 the code straight from this image (image volume). The document root is `public_html/`, so the settings, SQL files and
 libraries are outside it. The download is checked against the release signature
 ([`keys/roundcube-release.asc`](keys/roundcube-release.asc)), then pinned by checksum. The web installer is removed.
@@ -43,7 +43,7 @@ ENV="-e ROUNDCUBEMAIL_DB_HOST=127.0.0.1 -e ROUNDCUBEMAIL_DB_NAME=rc -e ROUNDCUBE
 podman run --rm --pod rc $ENV quay.io/hygorhernane/roundcube-fpm:1.7 roundcube-db init
 podman run -d --pod rc $ENV quay.io/hygorhernane/roundcube-fpm:1.7
 podman run -d --pod rc --mount type=image,source=quay.io/hygorhernane/roundcube-fpm:1.7,destination=/app \
-  -v ./nginx-site.conf:/etc/nginx/conf.d/default.conf:ro quay.io/hygorhernane/nginx:1.26
+  -v ./nginx-site.conf:/etc/nginx/conf.d/default.conf:ro quay.io/hygorhernane/nginx:1.30
 ```
 
 The nginx site runs only `index.php` and `static.php` (skins, plugins and program files go through it), and refuses

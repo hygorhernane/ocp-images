@@ -1,0 +1,13 @@
+edaf0818414a61a98d1d2e58d6966be8c9f780cef6ded2ffbab10dd841b2bfb8 org/apache/kafka/kafka-clients/4.3.2/kafka-clients-4.3.2.jar plugins/opensearch-security/kafka-clients-4.3.1.jar
+d2c068da3507d8613457ab7d60ad9416809beafcd559f3041b5f5bd4c4bfde09 org/eclipse/parsson/parsson/1.1.8/parsson-1.1.8.jar plugins/opensearch-ml/parsson-1.1.7.jar
+d2c068da3507d8613457ab7d60ad9416809beafcd559f3041b5f5bd4c4bfde09 org/eclipse/parsson/parsson/1.1.8/parsson-1.1.8.jar plugins/opensearch-notifications/parsson-1.1.7.jar
+d2c068da3507d8613457ab7d60ad9416809beafcd559f3041b5f5bd4c4bfde09 org/eclipse/parsson/parsson/1.1.8/parsson-1.1.8.jar plugins/opensearch-security/parsson-1.1.7.jar
+b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.jar modules/transport-grpc/guava-33.2.1-jre.jar
+b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.jar plugins/opensearch-anomaly-detection/guava-33.5.0-jre.jar
+b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.jar plugins/opensearch-ml/guava-32.1.3-jre.jar
+b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.jar plugins/opensearch-security-analytics/guava-32.1.3-jre.jar
+e67700beba6fbe9b2babb365aa3d32d8ee8ab79326aae01aee7288fddc66ae3e org/jline/jline-builtins/3.30.15/jline-builtins-3.30.15.jar plugins/opensearch-ml/jline-builtins-3.21.0.jar
+f72f2ce167765b18a7604370963c1413b5bec923a97576b745fbce40a7034fbf org/jline/jline-reader/3.30.15/jline-reader-3.30.15.jar plugins/opensearch-ml/jline-reader-3.21.0.jar
+302a8779c9f175ea618e573bb38e8d240c3c5ccdfe639aeccec69e0b5ef0690c org/jline/jline-style/3.30.15/jline-style-3.30.15.jar plugins/opensearch-ml/jline-style-3.21.0.jar
+eed027d1f63a870c8d0522c067959382ad7d3ccddfd8c7041488432189e0e284 org/jline/jline-terminal/3.30.15/jline-terminal-3.30.15.jar plugins/opensearch-ml/jline-terminal-3.21.0.jar
+de0a419b6b5aaa6029c0546c7bf79e4ab326f0b9d749283687294b8506dcf545 org/jline/jline-terminal-jansi/3.30.15/jline-terminal-jansi-3.30.15.jar plugins/opensearch-ml/jline-terminal-jansi-3.21.0.jar

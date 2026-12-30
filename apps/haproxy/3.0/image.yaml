@@ -1,7 +1,7 @@
 name: haproxy
 version: "3.0"
-revision: 2
-base: registry.access.redhat.com/ubi10/ubi-minimal:latest
+revision: 3
+base: registry.access.redhat.com/hi/haproxy:3.0
 platforms: [linux/amd64, linux/arm64]
 upstream: https://www.haproxy.org
 license: GPL-2.0-or-later

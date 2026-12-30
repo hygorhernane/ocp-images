@@ -4,6 +4,8 @@
 ARG BASE_IMAGE=registry.access.redhat.com/hi/nodejs:22
 ARG BUILDER_IMAGE=registry.access.redhat.com/hi/nodejs:22-builder
 
+FROM ${BASE_IMAGE} AS runtime
+
 FROM ${BUILDER_IMAGE} AS builder
 ARG APP_VERSION=3.10.0
 ARG APP_SHA512=da36596e6320979a2fce39018b4bb28adf8e43bcc5c112429b32b7ba54b2cb4fa0a5bf997a44bd52a709ba91989c226c5c0bb7181518cbf83d68904aae4b277c
@@ -14,10 +16,22 @@ RUN set -eux; mkdir -p /rootfs/opt; cd /tmp; \
     curl -fsSL -o app.dl "https://artifacts.opensearch.org/releases/bundle/opensearch-dashboards/${APP_VERSION}/opensearch-dashboards-${APP_VERSION}-linux-${OSARCH}.tar.gz"; echo "$APP_SHA512  app.dl" | sha512sum -c -; \
     mkdir app; tar -xzf app.dl -C app --strip-components=1; rm -rf app/node app/data; ln -s /tmp/dashboards-data app/data; mkdir -p /rootfs/opt; mv app /rootfs/opt/opensearch-dashboards; \
     rm -f /rootfs/opt/opensearch-dashboards/bin/*; chmod -R a+rX,go-w /rootfs/opt/opensearch-dashboards
+# Newer versions of libraries with known holes (packages.txt: SHA-512, path in the npm registry, folder it replaces).
+COPY packages.txt /tmp/packages.txt
+RUN set -eu; cd /rootfs/opt/opensearch-dashboards; while read -r sum path dir; do \
+      test -f "$dir/package.json"; curl -fsSL -o /tmp/p.tgz "https://registry.npmjs.org/$path"; echo "$sum  /tmp/p.tgz" | sha512sum -c --quiet -; \
+      rm -rf /tmp/own; if [ -d "$dir/node_modules" ]; then mv "$dir/node_modules" /tmp/own; fi; \
+      rm -rf "$dir"; mkdir "$dir"; tar -xzf /tmp/p.tgz -C "$dir" --strip-components=1; if [ -d /tmp/own ]; then mv /tmp/own "$dir/node_modules"; fi; \
+    done < /tmp/packages.txt; chmod -R a+rX,go-w .
+# The runtime without npm: Dashboards doesn't use it, and it carries libraries of its own.
+COPY --from=runtime / /base/
+RUN set -eux; rm -rf /base/usr/lib/node_modules/npm /base/usr/lib/node_modules/corepack /base/usr/bin/npm /base/usr/bin/npx /base/usr/bin/corepack; \
+    p=$(rpm --root /base -qa --qf '%{name}\n' | grep -E '^nodejs[0-9.]*-npm|^npm$' || true); [ -z "$p" ] || rpm --root /base -e --nodeps --noscripts $p; chroot /base /usr/bin/node --version
 
-FROM ${BASE_IMAGE}
+FROM scratch
 ARG APP_VERSION=3.10.0
-ARG REVISION=1
+ARG REVISION=2
+COPY --from=builder /base/ /
 COPY --from=builder /rootfs/ /
 LABEL org.opencontainers.image.title="opensearch-dashboards" \
       org.opencontainers.image.version="${APP_VERSION}" \
@@ -31,7 +45,7 @@ LABEL org.opencontainers.image.title="opensearch-dashboards" \
       io.k8s.display-name="OpenSearch Dashboards ${APP_VERSION}" \
       io.openshift.tags="opensearch,dashboards,logs" \
       io.openshift.expose-services="5601:http"
-ENV HOME=/tmp LANG=C.UTF-8 TZ=UTC NODE_ENV=production NODE_OPTIONS="--max-old-space-size=1024 --unhandled-rejections=warn"
+ENV PATH=/usr/local/bin:/usr/bin HOME=/tmp LANG=C.UTF-8 TZ=UTC NODE_ENV=production NODE_OPTIONS="--max-old-space-size=1024 --unhandled-rejections=warn"
 WORKDIR /opt/opensearch-dashboards
 EXPOSE 5601
 USER 65532

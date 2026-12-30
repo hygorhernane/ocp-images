@@ -1,6 +1,6 @@
 # keycloak 26.8
 
-Keycloak 26.8 on Red Hat's OpenJDK 21 runtime (UBI 10): the official release (SHA-256 checked), pre-built for
+Keycloak 26.8 on Red Hat's hardened OpenJDK 21: the official release (SHA-256 checked), pre-built for
 PostgreSQL with health and metrics, so it starts with `start --optimized` and never rebuilds itself. Ports 8080
 (HTTP), 9000 (health, metrics), 7800 (cluster). Keycloak's data folder is `/tmp/keycloak-data`; put realm files to
 import in `/tmp/keycloak-data/import`. Any UID, read-only root.

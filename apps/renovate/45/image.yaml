@@ -1,0 +1,8 @@
+name: renovate
+version: "45.59.1"
+revision: 1
+base: registry.access.redhat.com/hi/nodejs:24   # builder: 24-builder
+platforms: [linux/amd64, linux/arm64]
+upstream: https://docs.renovatebot.com
+license: AGPL-3.0-only
+integrity: sha512-oMGIVsS3XXEoTHvJahwVoGvA8dUgTv7OAjqKPGTR6cy3h2q+EO3A58JHPsGxOEn6ntOJqfVJcQnEjMiMk9CqcA==

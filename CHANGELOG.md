@@ -12,14 +12,14 @@ root filesystem, locally with Podman and on OpenShift 5.0 under the default `res
 | php-fpm | 8.5.14 | 3 | php 8.5 | PHP-FPM for PHP apps behind nginx: php plus Red Hat's php-fpm package |
 | php | 8.4.29, 8.3.38, 8.2.37, 8.1.34 | 2 | Hummingbird packages (PHP built from Fedora's recipe in Red Hat's builder) | Same as php 8.5, for apps that need an older PHP. 8.2 ends 2026-12-31; 8.1 is end of life |
 | php-fpm | 8.4.29, 8.3.38, 8.2.37, 8.1.34 | 2 | php of the same version | PHP-FPM for those versions |
-| moodle-fpm | 5.3.2 | 4 | php-fpm 8.4 | Moodle LMS (PHP-FPM; nginx in front) |
+| moodle-fpm | 5.3.2 | 5 | php-fpm 8.4 | Moodle LMS (PHP-FPM; nginx in front) |
 | moodle-fpm | 4.5.17 | 2 | php-fpm 8.3 | Moodle 4.5 LTS |
-| odoo | 20.0 | 2 | Red Hat Hardened Images `hi/python` 3.13 | Odoo Community (ERP/CRM) with wkhtmltopdf for PDF reports |
-| spark | 4.3.0 | 2 | Red Hat Hardened Images `hi/openjdk` 21 runtime | Apache Spark with PySpark; Spark's Kubernetes entrypoint |
+| odoo | 20.0 | 3 | Red Hat Hardened Images `hi/python` 3.13 | Odoo Community (ERP/CRM) with wkhtmltopdf for PDF reports |
+| spark | 4.3.0 | 3 | Red Hat Hardened Images `hi/openjdk` 21 runtime | Apache Spark with PySpark; Spark's Kubernetes entrypoint |
 | flink | 2.4.0 | 2 | Red Hat Hardened Images `hi/openjdk` 21 runtime | Apache Flink with Flink's official entrypoint |
-| airflow | 3.4.1 | 2 | Red Hat Hardened Images `hi/python` 3.13 | Apache Airflow with Celery, Kubernetes, PostgreSQL, Redis, OTel, Git providers |
-| superset | 6.1.0 | 2 | Red Hat Hardened Images `hi/python` 3.12 | Apache Superset with the PostgreSQL driver, no shell |
-| uptime-kuma | 2.5.13 | 2 | Red Hat Hardened Images `hi/nodejs` 24 | Uptime monitoring and status pages |
+| airflow | 3.4.1 | 3 | Red Hat Hardened Images `hi/python` 3.13 | Apache Airflow with Celery, Kubernetes, PostgreSQL, Redis, OTel, Git, FAB and Amazon providers |
+| superset | 6.1.0 | 3 | Red Hat Hardened Images `hi/python` 3.12 | Apache Superset with the PostgreSQL driver, no shell |
+| uptime-kuma | 2.5.13 | 3 | Red Hat Hardened Images `hi/nodejs` 24 | Uptime monitoring and status pages |
 | qdrant | 1.21.0 | 2 | Hummingbird packages (new root, no shell) | Vector database with its web UI |
 | gitea | 28.5.0 | 2 | Red Hat Hardened Images `hi/git` 2.56.1 | Self-hosted Git service; built-in SSH and LFS servers |
 | glpi-fpm | 12.0.3 | 3 | php-fpm 8.5 | GLPI IT service management and inventory |
@@ -27,43 +27,46 @@ root filesystem, locally with Podman and on OpenShift 5.0 under the default `res
 | nextcloud-fpm | 35.0.4 | 2 | php-fpm 8.5 | Nextcloud files and collaboration |
 | nextcloud-fpm | 34.0.7 | 4 | php-fpm 8.5 | Nextcloud 34, the step before 35 |
 | wordpress-fpm | 7.2 | 2 | php-fpm 8.5 | WordPress, with WP-CLI |
-| drupal-fpm | 11.5.1 | 3 | php-fpm 8.5 | Drupal (recommended project), with Drush |
+| drupal-fpm | 11.5.1 | 4 | php-fpm 8.5 | Drupal (recommended project), with Drush |
 | joomla-fpm | 6.2.2 | 2 | php-fpm 8.5 | Joomla CMS |
 | matomo-fpm | 6.0.1 | 3 | php-fpm 8.5 | Matomo web analytics |
 | mediawiki-fpm | 1.47.2 | 1 | php-fpm 8.5 | MediaWiki |
-| phpmyadmin-fpm | 5.2.3 | 2 | php-fpm 8.5 | phpMyAdmin (stateless) |
+| phpmyadmin-fpm | 5.2.3 | 3 | php-fpm 8.5 | phpMyAdmin (stateless) |
 | snipeit-fpm | 8.8.7 | 3 | php-fpm 8.5 | Snipe-IT IT asset management |
 | roundcube-fpm | 1.7.7 | 2 | php-fpm 8.5 | Roundcube webmail |
-| nginx | 1.26 | 3 | UBI 10 minimal | Web front for the PHP apps and static sites |
-| valkey | 9.2.2 | 2 | UBI 10 minimal | Key-value store (Redis-compatible) |
-| memcached | 1.6 | 2 | UBI 10 minimal | Memory cache |
-| haproxy | 3.0 | 2 | UBI 10 minimal | Load balancer and proxy |
-| traefik | 3.8.3 | 2 | UBI 10 minimal | Reverse proxy |
-| nats | 2.15.4 | 2 | UBI 10 minimal | Messaging |
-| seaweedfs | 4.59 | 3 | UBI 10 minimal | S3-compatible object storage |
-| kube-tools | 1.37 | 2 | UBI 10 minimal | kubectl, oc, helm, yq, jq for jobs |
-| keycloak | 26.8.4 | 2 | UBI 10 OpenJDK 21 | Identity and single sign-on |
-| solr | 9.11.0 | 2 | UBI 10 OpenJDK 21 | Search server |
-| ckan | 2.12.2 | 3 | UBI 10 minimal (Python 3.12) | Open data portal |
-| xwiki | 18.4.10 | 2 | UBI 10 OpenJDK 25 | Wiki |
-| cryptpad | 2026.10.2 | 2 | UBI 10 Node.js 22 | End-to-end encrypted office suite |
-| collabora | 26.04.7.1 | 2 | UBI 10 | Collabora Online (CODE) document editing |
-| openproject | 18.0.3 | 2 | UBI 10 (Ruby) | Project management |
-| openproject-hocuspocus | 18.0.3 | 2 | UBI 10 Node.js 24 | OpenProject real-time editing server |
-| synapse | 1.167.1 | 2 | UBI 10 minimal (Python) | Matrix chat server |
-| element-web | 1.12.38 | 2 | nginx | Matrix web client |
-| jitsi-web, jitsi-prosody, jitsi-jicofo, jitsi-jvb | 11653 | 2 | UBI 10 (OpenJDK 21 for Java parts) | Jitsi Meet video conferencing |
-| livekit | 1.14.1 | 2 | UBI 10 minimal | WebRTC media server |
-| postfix | 3.11.8 | 2 | UBI 10 | Mail relay |
-| clamav | 1.4 | 2 | UBI 10 minimal | Antivirus daemon and signature updates |
-| clamav-icap | 0.6 | 2 | UBI 10 minimal | ICAP virus scanning, fails closed when ClamAV is down |
-| gotenberg | 9.18.0 | 1 | UBI 10 minimal | Document to PDF API (Chromium and LibreOffice) |
-| gotenberg-chromium | 9.18.0 | 1 | UBI 10 minimal | HTML to PDF API (Chromium only) |
+| nginx | 1.30 | 1 | Red Hat Hardened Images `hi/nginx` | Web front for the PHP apps and static sites |
+| valkey | 9.2.2 | 3 | Red Hat Hardened Images `hi/valkey` | Key-value store (Redis-compatible) |
+| memcached | 1.6 | 3 | Red Hat Hardened Images `hi/memcached` | Memory cache |
+| haproxy | 3.0 | 3 | Red Hat Hardened Images `hi/haproxy` | Load balancer and proxy |
+| traefik | 3.8.3 | 3 | Red Hat Hardened Images `hi/static` | Reverse proxy |
+| nats | 2.15.4 | 3 | Red Hat Hardened Images `hi/nats` | Messaging |
+| nats-cli | 0.5.2 | 2 | Red Hat Hardened Images `hi/core-runtime` | The `nats` command, for setup jobs, tests and looking at streams |
+| nats-exporter | 0.20.3 | 1 | Red Hat Hardened Images `hi/static` | prometheus-nats-exporter, metrics of NATS |
+| seaweedfs | 4.59 | 5 | Red Hat Hardened Images `hi/static` | S3-compatible object storage |
+| kube-tools | 1.37 | 3 | Red Hat Hardened Images `hi/core-runtime` | kubectl, oc, helm, yq, jq for jobs |
+| keycloak | 26.8.4 | 4 | Red Hat Hardened Images `hi/openjdk` 21 runtime | Identity and single sign-on |
+| solr | 9.11.0 | 4 | Red Hat Hardened Images `hi/openjdk` 21 runtime | Search server |
+| ckan | 2.12.2 | 5 | Red Hat Hardened Images `hi/python` 3.12 | Open data portal |
+| xwiki | 18.4.10 | 4 | Red Hat Hardened Images `hi/openjdk` 25 runtime | Wiki |
+| cryptpad | 2026.10.2 | 4 | Red Hat Hardened Images `hi/nodejs` 22 | End-to-end encrypted office suite |
+| collabora | 26.04.7.1 | 3 | UBI 10 | Collabora Online (CODE) document editing |
+| openproject | 18.0.3 | 4 | Red Hat Hardened Images `hi/ruby` 4.0 | Project management |
+| openproject-hocuspocus | 18.0.3 | 4 | Red Hat Hardened Images `hi/nodejs` 24 | OpenProject real-time editing server |
+| synapse | 1.167.1 | 3 | Red Hat Hardened Images `hi/python` 3.13 | Matrix chat server |
+| element-web | 1.12.38 | 3 | nginx | Matrix web client |
+| jitsi-web | 11653 | 3 | nginx | Jitsi Meet video conferencing: the website |
+| jitsi-prosody, jitsi-jicofo, jitsi-jvb | 11653 | 4 | jicofo and jvb: Red Hat Hardened Images `hi/openjdk` 21 runtime; prosody: UBI 10 | Jitsi Meet video conferencing: accounts and rooms, conference control, sound and pictures |
+| livekit | 1.14.1 | 4 | Red Hat Hardened Images `hi/static` | WebRTC media server |
+| postfix | 3.11.8 | 3 | Red Hat Hardened Images `hi/core-runtime` | Mail relay |
+| clamav | 1.4 | 3 | UBI 10 minimal | Antivirus daemon and signature updates |
+| clamav-icap | 0.6 | 3 | UBI 10 minimal | ICAP virus scanning, fails closed when ClamAV is down |
+| gotenberg | 9.18.1 | 2 | UBI 10 minimal | Document to PDF API (Chromium and LibreOffice) |
+| gotenberg-chromium | 9.18.1 | 2 | UBI 10 minimal | HTML to PDF API (Chromium only) |
 | adminer-fpm | 6.3.4 | 1 | php-fpm 8.5 | Adminer, database administration in one page: PostgreSQL, MySQL, SQLite |
 | artemis | 2.58.0 | 1 | Red Hat Hardened Images `hi/openjdk` 21 | Apache Artemis, message broker: AMQP, MQTT, STOMP, JMS |
 | atlantis | 0.50.0 | 1 | Red Hat Hardened Images `hi/git` | Atlantis, OpenTofu and Terraform plans in pull requests |
 | bookstack-fpm | 26.12.1 | 1 | php-fpm 8.5 | BookStack, wiki for documentation |
-| cassandra | 5.0.9 | 1 | UBI 9 OpenJDK 17 | Apache Cassandra |
+| cassandra | 5.0.9 | 2 | UBI 9 OpenJDK 17 | Apache Cassandra |
 | clickhouse | 26.3.87.14 | 1 | Red Hat Hardened Images `hi/core-runtime` 2.43 | ClickHouse, column database for analytics (26.3 LTS) |
 | dependency-track-frontend | 5.2.3 | 1 | Red Hat Hardened Images `hi/nginx` 1.30 | Dependency-Track web page |
 | dependency-track | 5.2.3 | 1 | Red Hat Hardened Images `hi/openjdk` 25 | Dependency-Track, follows the vulnerabilities of your software from its SBOMs (API server) |
@@ -81,8 +84,8 @@ root filesystem, locally with Podman and on OpenShift 5.0 under the default `res
 | memos | 26.11.3 | 1 | Red Hat Hardened Images `hi/static` | Memos, quick notes, self-hosted |
 | metabase | 0.66.3 | 1 | Red Hat Hardened Images `hi/openjdk` 21 | Metabase, dashboards and questions over your databases |
 | miniflux | 2.3.7 | 1 | Red Hat Hardened Images `hi/static` | Miniflux, minimalist feed reader |
-| mlflow | 3.19.0 | 1 | Red Hat Hardened Images `hi/python` 3.13 | MLflow, experiments, models and traces for machine learning and AI |
-| mysqld-exporter | 0.21.0 | 1 | Red Hat Hardened Images `hi/static` | mysqld_exporter, Prometheus metrics of MySQL and MariaDB |
+| mlflow | 3.19.0 | 3 | Red Hat Hardened Images `hi/python` 3.13 | MLflow, experiments, models and traces for machine learning and AI |
+| mysqld-exporter | 0.21.0 | 2 | Red Hat Hardened Images `hi/static` | mysqld_exporter, Prometheus metrics of MySQL and MariaDB |
 | nessie | 0.110.2 | 1 | Red Hat Hardened Images `hi/openjdk` 21 | Nessie, Iceberg catalog with Git-like branches |
 | netbox | 4.7.8 | 1 | Red Hat Hardened Images `hi/python` 3.13 | NetBox, inventory of networks, addresses and racks |
 | nginx-exporter | 1.5.5 | 1 | Red Hat Hardened Images `hi/static` | NGINX Prometheus Exporter, Prometheus metrics of NGINX |
@@ -90,16 +93,15 @@ root filesystem, locally with Podman and on OpenShift 5.0 under the default `res
 | ntfy | 2.40.0 | 1 | Red Hat Hardened Images `hi/static` | ntfy, push notifications to phones and desktops over HTTP |
 | openbao | 2.7.4 | 1 | Red Hat Hardened Images `hi/static` | OpenBao, secrets manager (open-source fork of Vault) |
 | openfga | 1.23.1 | 1 | Red Hat Hardened Images `hi/static` | OpenFGA, fine-grained authorization server (Zanzibar model) |
-| opensearch-dashboards | 3.10.0 | 1 | Red Hat Hardened Images `hi/nodejs` 22 | OpenSearch Dashboards, web page for OpenSearch |
-| opensearch | 3.10.1 | 1 | Red Hat Hardened Images `hi/openjdk` 25 | OpenSearch, search and analytics engine, with its security, k-NN and SQL plugins |
-| pgadmin4 | 9.20 | 1 | Red Hat Hardened Images `hi/python` 3.13 | pgAdmin, web administration for PostgreSQL |
-| php-sodium | 8.4 | 2 | ubi10/ubi:latest | PHP-FPM ${PHP_VERSION} with sodium |
-| plone | 6.2.4 | 1 | Red Hat Hardened Images `hi/python` 3.13 | Plone, content management: the backend, with RelStorage for PostgreSQL |
-| plone-frontend | 19.9.0 | 1 | Red Hat Hardened Images `hi/nodejs` 24 | Volto, the website of Plone 6 |
+| opensearch-dashboards | 3.10.0 | 2 | Red Hat Hardened Images `hi/nodejs` 22 | OpenSearch Dashboards, web page for OpenSearch |
+| opensearch | 3.10.1 | 3 | Red Hat Hardened Images `hi/openjdk` 25 | OpenSearch, search and analytics engine, with its security, k-NN and SQL plugins, metrics for Prometheus and backups to S3 |
+| pgadmin4 | 9.20 | 2 | Red Hat Hardened Images `hi/python` 3.13 | pgAdmin, web administration for PostgreSQL |
+| plone | 6.2.4 | 2 | Red Hat Hardened Images `hi/python` 3.13 | Plone, content management: the backend, with RelStorage for PostgreSQL |
+| plone-frontend | 19.9.0 | 2 | Red Hat Hardened Images `hi/nodejs` 24 | Volto, the website of Plone 6 |
 | apicurio-registry | 3.4.1 | 1 | Red Hat Hardened Images `hi/openjdk` 21 | Apicurio Registry, OpenAPI, AsyncAPI and Avro schemas with their versions |
 | authelia | 4.39.28 | 1 | Red Hat Hardened Images `hi/core-runtime` | Authelia, sign-in portal with second factor and OpenID Connect |
 | dolibarr-fpm | 24.0.4 | 1 | php-fpm 8.5 | Dolibarr, ERP and CRM |
-| drawio | 33.0.9 | 1 | nginx | draw.io, diagram editor |
+| drawio | 33.0.9 | 2 | nginx | draw.io, diagram editor |
 | elasticsearch-exporter | 1.11.0 | 1 | Red Hat Hardened Images `hi/static` (empty) | Prometheus metrics of Elasticsearch and OpenSearch |
 | espocrm-fpm | 10.1.10 | 1 | php-fpm 8.5 | EspoCRM, customer relations |
 | gatus | 5.38.0 | 1 | Red Hat Hardened Images `hi/static` (empty) | Gatus, status page that checks services and sends alerts |
@@ -109,10 +111,11 @@ root filesystem, locally with Podman and on OpenShift 5.0 under the default `res
 | hedgedoc | 1.12.3 | 1 | Red Hat Hardened Images `hi/nodejs` 24 | HedgeDoc, Markdown notes written together |
 | humhub-fpm | 1.19.6 | 1 | php-fpm 8.5 | HumHub, internal social network |
 | influxdb | 2.10.3 | 1 | Red Hat Hardened Images `hi/static` (empty) | InfluxDB 2, time series database |
-| jenkins | 2.580.3 | 1 | Red Hat Hardened Images `hi/openjdk` 21 | Jenkins, builds and deployments (long-term support line) |
+| jenkins | 2.580.3 | 2 | Red Hat Hardened Images `hi/openjdk` 21 | Jenkins, builds and deployments (long-term support line), with 114 pinned plugins |
+| jenkins-agent | 2.580.3 | 1 | Red Hat Hardened Images `hi/openjdk` 21 | The pod in which a Jenkins build runs: agent program, Git, curl, jq |
 | kafka-exporter | 1.12.0 | 1 | Red Hat Hardened Images `hi/static` (empty) | Prometheus metrics of Kafka topics and consumer groups |
 | kimai-fpm | 2.78.0 | 1 | php-fpm 8.5 | Kimai, time tracking |
-| kroki | 0.39.0 | 1 | UBI 10 minimal | Kroki, diagrams from text: PlantUML, C4, GraphViz, D2, Structurizr |
+| kroki | 0.39.0 | 2 | UBI 10 minimal | Kroki, diagrams from text: PlantUML, C4, GraphViz, D2, Structurizr |
 | leantime-fpm | 3.19.1 | 1 | php-fpm 8.5 | Leantime, project management |
 | listmonk | 6.2.0 | 1 | Red Hat Hardened Images `hi/static` (empty) | listmonk, newsletters and mailing lists |
 | lldap | 0.6.4 | 1 | Red Hat Hardened Images `hi/static` (empty) | LLDAP, small LDAP directory with a web page |
@@ -138,10 +141,10 @@ root filesystem, locally with Podman and on OpenShift 5.0 under the default `res
 | privatebin-fpm | 2.1.1 | 1 | php-fpm 8.5 | PrivateBin, encrypted pastebin: the server never sees the text |
 | pushgateway | 1.11.4 | 1 | Red Hat Hardened Images `hi/static` | Pushgateway, receives metrics from short jobs for Prometheus |
 | questdb | 10.4.0 | 1 | Red Hat Hardened Images `hi/openjdk` 25 | QuestDB, time series database with SQL |
-| redis-exporter | 1.100.0 | 1 | Red Hat Hardened Images `hi/static` | redis_exporter, Prometheus metrics of Valkey and Redis |
+| redis-exporter | 1.101.0 | 1 | Red Hat Hardened Images `hi/static` | redis_exporter, Prometheus metrics of Valkey and Redis |
 | rest-server | 0.15.0 | 1 | Red Hat Hardened Images `hi/static` | restic REST server, backup target for restic |
 | semaphore | 2.20.26 | 1 | Red Hat Hardened Images `hi/python` 3.13 | Semaphore UI, web page that runs Ansible, OpenTofu and scripts |
-| statsd-exporter | 0.31.0 | 1 | Red Hat Hardened Images `hi/static` | statsd_exporter, turns StatsD metrics into Prometheus metrics |
+| statsd-exporter | 0.31.0 | 2 | Red Hat Hardened Images `hi/static` | statsd_exporter, turns StatsD metrics into Prometheus metrics |
 | step-ca | 0.31.0 | 1 | Red Hat Hardened Images `hi/static` | step-ca, private certificate authority with ACME (Smallstep) |
 | temporal-ui | 2.61.0 | 1 | Red Hat Hardened Images `hi/static` | Temporal UI, web page for Temporal |
 | temporal | 1.33.0 | 1 | Red Hat Hardened Images `hi/static` | Temporal, durable workflow engine |
@@ -203,19 +206,89 @@ root filesystem, locally with Podman and on OpenShift 5.0 under the default `res
 | grav-fpm | 2.2.48 | 1 | php-fpm 8.5 | Grav, website without a database, with its administration |
 | invoiceplane-fpm | 1.7.2 | 1 | php-fpm 8.5 | InvoicePlane, invoices, quotes and payments for a small organisation |
 | backdrop-fpm | 1.35.2 | 1 | php-fpm 8.5 | Backdrop CMS, website for a small organisation, in the style of Drupal 7 |
-| cyberchef | 11.7.0 | 1 | nginx 1.26 | CyberChef, decodes, converts and looks into data, all in the browser |
-| homer | 26.12.4 | 1 | nginx 1.26 | Homer, start page with links to the services of an organisation |
-| swagger-ui | 5.36.0 | 1 | nginx 1.26 | Swagger UI, shows the documentation of an API and lets people try it |
+| cyberchef | 11.7.0 | 2 | nginx | CyberChef, decodes, converts and looks into data, all in the browser |
+| homer | 26.12.4 | 2 | nginx | Homer, start page with links to the services of an organisation |
+| swagger-ui | 5.36.0 | 2 | nginx | Swagger UI, shows the documentation of an API and lets people try it |
 | datasette | 0.65.7 | 1 | Red Hat Hardened Images `hi/python` 3.13 | Datasette, publishes tables as web pages and as an API |
 | radicale | 3.9.4 | 1 | Red Hat Hardened Images `hi/python` 3.13 | Radicale, small server for calendars and address books (CalDAV, CardDAV) |
 | mapproxy | 8.1.1 | 1 | Red Hat Hardened Images `hi/python` 3.13 | MapProxy, keeps copies of map pictures and makes slow map servers fast |
 | pycsw | 2.6.3 | 1 | Red Hat Hardened Images `hi/python` 3.13 | pycsw, catalogue of geographic data (CSW, OpenSearch, OAI-PMH) |
 | locust | 2.49.0 | 1 | Red Hat Hardened Images `hi/python` 3.13 | Locust, tests how many people a website can take, with scripts in Python |
 | verdaccio | 7.2.1 | 1 | Red Hat Hardened Images `hi/nodejs` 24 | Verdaccio, private store for JavaScript packages, with copies of the public ones |
-| renovate | 45.58.1 | 1 | Red Hat Hardened Images `hi/nodejs` 24 | Renovate, opens merge requests when software has new versions |
+| renovate | 45.59.1 | 1 | Red Hat Hardened Images `hi/nodejs` 24 | Renovate, opens merge requests when software has new versions |
+
+## 2026-12-30
+
+- **28 images moved from UBI to Red Hat Hardened Images, and 8 trimmed.** The numbers are the holes that Grype reports for the image before and
+  after; what is left has no correction yet, unless it says so.
+  - Red Hat's own hardened image of the app: `nats` (206 to 0), `valkey` (206 to 3), `memcached` (364 to 1), `nginx` (239 to 0), `haproxy` (242 to 4).
+    **nginx is version 1.30 now** (was 1.26): the folder is `apps/nginx/1.30`, and it has no shell any more.
+  - On our nginx: `jitsi-web`, `element-web`, `drawio`, `cyberchef`, `homer`, `swagger-ui` (239 to 0).
+  - Static programs, no shell: `traefik` (206 to 0), `livekit` (206 to 0), `seaweedfs` (207 to 1).
+  - Hardened Java: `solr` (285 to 12), `keycloak` (276 to 6), `xwiki` (299 to 14), `jitsi-jicofo` (277 to 7), `jitsi-jvb` (276 to 6). The scanner no longer reports
+    CVE-2026-91403, but it is not solved by the move: it is about the emSign certificate authorities, which the hardened images trust as well, like
+    Mozilla's list does. Red Hat has decided not to change it.
+  - Hardened Python, Node.js and Ruby: `ckan` (289 to 9), `synapse` (299 to 7, Python 3.13 now), `cryptpad` (485 to 9), `openproject-hocuspocus` (404 to 0) and
+    `openproject` (385 to 47).
+  - Hardened minimal base: `nats-cli` (206 to 0), `kube-tools` (252 to 26), `postfix` (47 to 2). `php-sodium` is retired: `php-fpm` 8.4
+    is the same image.
+  - Still on UBI, because the hardened packages lack something they need, but without the package manager, curl, systemd and other parts they never
+    use: `jitsi-prosody` (133 to 73, half the size), `kroki` (315 to 119), `cassandra` (413 to 170), `gotenberg` (316 to 188), `gotenberg-chromium` (313 to 132),
+    `clamav` (154 to 138), `clamav-icap` (92 to 76), `collabora` (95 to 85).
+- **`openproject` 18.0.3-4:** the PostgreSQL client is version 19, so the backup inside the app works with servers up to 19 (the client was version 16 and
+  refused newer servers). ImageMagick is built from source with PNG, JPEG, WebP and GIF only. The gem `addressable` is 2.10.0 (known holes).
+- **`cassandra` 5.0.9-2:** newer Netty, Jackson, Guava, LZ4, Snappy and Logback (`jars.txt`): 43 known holes corrected, one of them critical. Tables with
+  all four kinds of compression were written and read.
+- Images on hardened bases run as user 65532 by default (was 1001). On OpenShift nothing changes: it gives every pod its own user.
+- **`mlflow` 3.19.0-3:** works with PostgreSQL addresses of the form `postgresql://` (the driver for them was missing, so only the small
+  built-in database worked); starts in 3 seconds, because its programs are compiled in the image. The image test uses PostgreSQL now.
 
 ## 2026-12-29
 
+- `renovate` 45.59.1: new release; the folder is now `apps/renovate/45` (was `45.58`), because Renovate has a new minor version almost every day.
+- **`nats-cli` 0.5.2-1 and `nats-exporter` 0.20.3-1 (new):** the command of NATS and its metrics, both built from source with Go 1.27.5. The
+  catalog has 207 images now.
+- **`uptime-kuma` 2.5.13-3:** newer versions of the libraries with known holes (own lock file next to the Containerfile), and a runtime without
+  npm. From critical holes to none; 3 serious ones are left, in Red Hat packages that have no correction yet.
+- **Security: the 28 oldest images outside the charts were scanned too.** 18 had nothing that a newer version corrects; eight were corrected:
+  - `superset` 6.1.0-3: newer libraries than its lock file (`security.txt`): from 16 critical and 96 serious holes to none that has a correction.
+  - `spark` 4.3.0-3: newer Netty, Jackson, Derby, Guava, LZ4, Snappy and JLine (`jars.txt`), without the Scala shell for Spark Connect and the YARN
+    part: from 2 critical and 62 serious to 0 and 35. Those 35 are copies built into the files of Hadoop, Parquet, Thrift and Spark itself.
+  - `phpmyadmin-fpm` 5.2.3-3: Twig 3.32.1. `cryptpad` 2026.10.2-3: newer ws and minimatch, without npm and the Java part of draw.io.
+  - `livekit` 1.14.1-3 and `seaweedfs` 4.59-4: built from source with Go 1.27.5 instead of using the projects' release programs.
+  - `keycloak` 26.8.4-3: Red Hat's newest packages. `xwiki` 18.4.10-3: newer Parsson; its Jetty 10 has no newer public release.
+  - `kube-tools` stays as it is: the official kubectl, oc, helm and yq were made with an older Go. They are commands, not servers.
+- **`gotenberg` and `gotenberg-chromium` 9.18.1:** the project's new release.
+- **Every image has a use test now.** 51 older images, tested by hand or through their charts until now, were without steps in `hack/smoke.yaml`.
+  30 of them got steps today; the other 21 are used on a cluster, most of them through their charts.
+- **New tool `hack/check-updates.py`:** asks every project for its newest release and says which images are behind, in about ten seconds.
+- **`jenkins` 2.580.3-2:** the plugins that a company needs are in the image (settings as code, Kubernetes, pipelines, Git services, OpenID Connect,
+  metrics, OpenTelemetry), each with a fixed version and checksum (`plugins.lock`, renewed by `hack/jenkins-plugins.sh`). An older Jenkins no longer
+  starts on the data of a newer one. Your own certificate authorities are trusted when mounted at `/etc/pki/ca-trust/source/anchors`.
+- **`jenkins-agent` 2.580.3-1 (new):** the pod in which a build runs. The catalog has 205 images now.
+- **`airflow` 3.4.1-3:** adds sign-in with OpenID Connect and roles (FAB provider), logs in S3 (Amazon provider) and Git over SSH.
+- **`mysqld-exporter` 0.21.0-2:** built from source with Go 1.27.5 instead of using the project's release program. No known holes.
+- **`redis-exporter` 1.101.0-1, `statsd-exporter` 0.31.0-2:** built from source with Go 1.27.5 instead of using the projects' release programs, which
+  were made with an older Go. Known holes in `statsd-exporter`: from 1 critical and 10 serious to none.
+- **`pgadmin4` 9.20-2:** the Python files are compiled in the image: a start takes about half the time (the image grows by 80 MB).
+- **`opensearch` 3.10.1-3:** adds the official plugins for Prometheus metrics and for backups to S3, and `curl` and `jq` for health checks. The performance
+  analyzer is gone: it needs a helper program that the image doesn't start. Newer Kafka client, Parsson, JLine and Guava (`jars.txt`): from 2 critical holes to none.
+- **`opensearch-dashboards` 3.10.0-2:** newer axios, cross-spawn, ws, DOMPurify, node-forge and others (`packages.txt`), without npm: from 2 critical holes to
+  none. Still open: `tar` (no code of Dashboards loads it), and `parse5` and `domutils` in two plugins, which need a new major version.
+- **Security: the images of the 12 charts were scanned** (Grype with Red Hat's data; Trivy for the apps' own libraries) and
+  corrected. No critical hole that has a fix and can be reached is left; the few that remain are listed below.
+  - `odoo` 20.0-3: newer Pillow, pypdf, cryptography, lxml, urllib3, zeep and others than Odoo's own list (`security.txt`).
+  - `moodle-fpm` 5.3.2-5: newer AWS SDK, Guzzle and JMESPath libraries than Moodle's lock file.
+  - `jitsi-prosody` 11653-3: the package's ready-made certificate and key, the same for everybody, are gone.
+  - `jitsi-jicofo` and `jitsi-jvb` 11653-3, `solr` 9.11.0-3: newer Netty, Jetty (Jitsi), Jackson, Guava, Snappy and Gson; checksums in `jars.txt`.
+    `solr` no longer has the modules for Hadoop files, copies between data centres, Jaeger and OpenTelemetry.
+  - `openproject` 18.0.3-3: nokogiri and pagy from OpenProject's own release branch; `openproject-hocuspocus` 18.0.3-3: newer parse5, without npm and nodemon.
+  - `plone` 6.2.4-2: newer docutils; `plone-frontend` 19.9.0-2: newer HTTP libraries, without npm. `ckan` 2.12.2-4 and `drupal-fpm` 11.5.1-4: unused parts removed.
+  - CVE-2026-91403 (Java, `jitsi-jicofo`, `jitsi-jvb`, `solr`) is still listed by scanners, but it is fixed: Red Hat corrects it in `ca-certificates`
+    (RHSA-2026:88455), which these images have, and not in the Java package.
+- **Known and still open:** Jetty 10 in `solr` has no newer public release; gpgme in `plone` waits for Red Hat's PDF package; `jitsi-jicofo` has jjwt
+  0.12.6. `openproject` has older versions of image_processing (critical, but only when an app passes a visitor's words on as commands, which
+  OpenProject doesn't do), carrierwave, rubyzip, rack-protection and ruby_llm, as OpenProject itself does.
 - **58 more images**, so the catalog has 204 (214 with the version lines), all under open-source licences:
   - for citizens and staff: `easyappointments-fpm`, `answer`, `projectsend-fpm`, `piwigo-fpm`, `backdrop-fpm`, `grav-fpm`, `homer`, `kiwix`, `invoiceplane-fpm`, `shlink-fpm`, `languagetool`
   - maps, transport and open data: `opentripplanner`, `graphhopper`, `traccar`, `mapproxy`, `pycsw`, `datasette`, `fuseki`

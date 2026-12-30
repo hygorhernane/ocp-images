@@ -2,7 +2,7 @@
 
 [phpMyAdmin](https://www.phpmyadmin.net) 5.2 on [php-fpm](../../php-fpm/8.5) (Red Hat's hardened PHP-FPM 8.5; no
 shell, no package manager; the start-up script is PHP). Serves FastCGI on port 9000; the generic
-[nginx](../../nginx/1.26) image sits in front with [`nginx-site.conf`](nginx-site.conf) and reads the code straight
+[nginx](../../nginx/1.30) image sits in front with [`nginx-site.conf`](nginx-site.conf) and reads the code straight
 from this image (image volume). The download is checked against the release signature
 ([`keys/phpmyadmin-release.asc`](keys/phpmyadmin-release.asc)), then pinned by checksum.
 
@@ -31,7 +31,7 @@ podman run -d --pod pma --name db -e MYSQL_USER=app -e MYSQL_PASSWORD=app -e MYS
   -e MYSQL_ROOT_PASSWORD=root quay.io/sclorg/mariadb-1011-c10s
 podman run -d --pod pma -e PMA_HOST=127.0.0.1 quay.io/hygorhernane/phpmyadmin-fpm:5.2
 podman run -d --pod pma --mount type=image,source=quay.io/hygorhernane/phpmyadmin-fpm:5.2,destination=/app \
-  -v ./nginx-site.conf:/etc/nginx/conf.d/default.conf:ro quay.io/hygorhernane/nginx:1.26
+  -v ./nginx-site.conf:/etc/nginx/conf.d/default.conf:ro quay.io/hygorhernane/nginx:1.30
 ```
 
 phpMyAdmin is a database console: publish it only behind an authenticating proxy or on a private Route. The nginx

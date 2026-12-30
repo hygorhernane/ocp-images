@@ -1,0 +1,18 @@
+#!/usr/bin/bash
+# Connects to Jenkins with the values that its Kubernetes plugin puts in the environment. Any other command runs as given.
+set -euo pipefail
+# Certificate authorities of your own: files in /etc/pki/ca-trust/source/anchors are trusted by the agent, Git and curl.
+if [ -n "$(ls /etc/pki/ca-trust/source/anchors 2>/dev/null)" ]; then
+  trust extract --overwrite --format=java-cacerts --filter=ca-anchors --purpose=server-auth /tmp/cacerts
+  trust extract --overwrite --format=pem-bundle --filter=ca-anchors --purpose=server-auth /tmp/ca-bundle.pem
+  JAVA_OPTS="-Djavax.net.ssl.trustStore=/tmp/cacerts -Djavax.net.ssl.trustStorePassword=changeit ${JAVA_OPTS:-}"
+  export GIT_SSL_CAINFO=/tmp/ca-bundle.pem CURL_CA_BUNDLE=/tmp/ca-bundle.pem SSL_CERT_FILE=/tmp/ca-bundle.pem
+fi
+case ${1:-} in ""|-*) ;; *) command -v "$1" >/dev/null && exec "$@";; esac
+: "${JENKINS_URL:?}" "${JENKINS_SECRET:?}" "${JENKINS_AGENT_NAME:=${JENKINS_NAME:?}}"
+umask 077; printf %s "$JENKINS_SECRET" > /tmp/agent-secret; unset JENKINS_SECRET   # not in the process list, nor in the builds' environment
+args=(-url "$JENKINS_URL" -name "$JENKINS_AGENT_NAME" -secret @/tmp/agent-secret -workDir "${JENKINS_AGENT_WORKDIR:-/home/jenkins/agent}")
+[ "${JENKINS_WEB_SOCKET:-false}" = true ] && args+=(-webSocket)
+umask 0002
+# shellcheck disable=SC2086
+exec java -XX:MaxRAMPercentage=50 ${JAVA_OPTS:-} -jar /opt/jenkins/agent.jar "${args[@]}"

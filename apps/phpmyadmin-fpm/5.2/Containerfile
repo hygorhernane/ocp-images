@@ -7,6 +7,10 @@ ARG BASE_IMAGE=quay.io/hygorhernane/php-fpm:8.5.14
 FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
 ARG APP_VERSION
 ARG APP_SHA256
+# The Twig in the release has known holes; this one is within the range that phpMyAdmin accepts (^3.3.5).
+ARG TWIG_VERSION=3.32.1
+ARG TWIG_COMMIT=8e37d923b298a6a82023b741ec49db46bf443689
+ARG TWIG_SHA256=db76ee197e68ebe93df54a0cce07a4d1d5dfdbdb47f08add129f02df960ee12f
 ARG SIGNING_KEY=3D06A59ECE730EB71B511C17CE752F178259BD92
 RUN microdnf -y install tar gzip gnupg2 && microdnf clean all
 COPY keys/phpmyadmin-release.asc /tmp/phpmyadmin-release.asc
@@ -20,13 +24,16 @@ RUN set -eux; \
     gpg --batch --status-fd 1 --verify pma.tgz.asc pma.tgz | grep -q "VALIDSIG ${SIGNING_KEY} "; \
     echo "${APP_SHA256}  pma.tgz" | sha256sum -c -; \
     tar -xzf pma.tgz; rm pma.tgz pma.tgz.asc; mv "phpMyAdmin-${APP_VERSION}-all-languages" phpmyadmin; cd phpmyadmin; \
+    curl -fsSL -o /tmp/twig.tgz "https://github.com/twigphp/Twig/archive/${TWIG_COMMIT}.tar.gz"; echo "${TWIG_SHA256}  /tmp/twig.tgz" | sha256sum -c -; \
+    rm -rf vendor/twig/twig; mkdir vendor/twig/twig; tar -xzf /tmp/twig.tgz -C vendor/twig/twig --strip-components=1; rm -rf vendor/twig/twig/{tests,doc,extra,.github}; \
+    sed -i 's/"version": "v3.11.3"/"version": "v'"${TWIG_VERSION}"'"/' vendor/composer/installed.json; grep -q "\"v${TWIG_VERSION}\"" vendor/composer/installed.json; \
     rm -rf setup examples doc/html/_sources config.sample.inc.php; \
     chmod -R u=rwX,g=rX,o=rX /src/phpmyadmin
 COPY config.inc.php /src/phpmyadmin/config.inc.php
 
 FROM ${BASE_IMAGE}
 ARG APP_VERSION
-ARG REVISION=2
+ARG REVISION=3
 COPY --from=fetch --chown=0:0 /src/phpmyadmin/ /var/www/html/
 COPY rootfs/ /
 USER 65532

@@ -1,6 +1,6 @@
 # jitsi-web (Jitsi Meet stable-11653)
 
-The Jitsi Meet web client (Jitsi's built files, from its signed package) on our [nginx](../../nginx/1.26), port
+The Jitsi Meet web client (Jitsi's built files, from its signed package) on our [nginx](../../nginx/1.30), port
 8080. Passes XMPP (websocket, BOSH) to [jitsi-prosody](../../jitsi-prosody/11653) and bridge websockets to
 [jitsi-jvb](../../jitsi-jvb/11653). Any UID, read-only root.
 

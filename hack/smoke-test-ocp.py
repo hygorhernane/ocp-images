@@ -36,6 +36,8 @@ def manifest(name, img, t, pod):
         H = S.HELP[h]; d = c(h, tag(OURS[h]) if h in OURS else H['image'], H, ours=False); d['restartPolicy'] = 'Always'
         if h == 'postgres': d['env'].append({'name': 'PGDATA', 'value': '/pg/data'}); vols.append({'name': 'pg', 'emptyDir': {}}); d['volumeMounts'].append({'name': 'pg', 'mountPath': '/pg'})
         if h == 'mongo': vols.append({'name': 'mongo', 'emptyDir': {}}); d['volumeMounts'].append({'name': 'mongo', 'mountPath': '/data/db'})
+        for v in H.get('volumes') or []:   # a folder the helper shares with the app
+            n, path = v.split(':')[:2]; d['volumeMounts'].append({'name': n, 'mountPath': path}); n in {x['name'] for x in vols} or vols.append({'name': n, 'emptyDir': {}})
         if H.get('ready'): d['startupProbe'] = {'exec': {'command': [str(x) for x in H['ready']]}, 'periodSeconds': 2, 'timeoutSeconds': 5, 'failureThreshold': 90}
         init.append(d)
         for i, p in enumerate(t.get('prepare_' + h) or []): init.append(c(f'prepare-{h}-{i}', H['image'], {'entry': p[0], 'args': p[1:], 'env': H.get('env')}, ours=False))

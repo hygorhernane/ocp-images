@@ -1,7 +1,7 @@
 # element-web 1.12
 
 Element Web (the Matrix chat client), the official release files (SHA-256 checked) served by our
-[nginx](../../nginx/1.26) on 8080. One self-contained image.
+[nginx](../../nginx/1.30) on 8080. One self-contained image.
 
 | Variable | Use |
 |---|---|

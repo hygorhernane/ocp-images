@@ -1,6 +1,6 @@
 # ckan 2.12
 
-[CKAN](https://ckan.org) 2.12.2, the open data portal, on UBI 10 minimal with Python 3.12, served by uWSGI on port
+[CKAN](https://ckan.org) 2.12.2, the open data portal, on Red Hat's hardened Python 3.12, served by uWSGI on port
 5000. CKAN's wheel from PyPI (SHA-256 pinned) with the exact dependency versions of its release; the installed set is
 in `/opt/ckan/requirements.lock`. Uploads go to `/var/lib/ckan` (a volume). Any UID, no capabilities, read-only root.
 

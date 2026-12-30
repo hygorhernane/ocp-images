@@ -1,6 +1,6 @@
 name: jenkins
 version: "2.580.3"
-revision: 1
+revision: 2
 base: registry.access.redhat.com/hi/openjdk:21-runtime   # builder: openjdk:21-runtime-builder
 platforms: [linux/amd64, linux/arm64]
 upstream: https://www.jenkins.io

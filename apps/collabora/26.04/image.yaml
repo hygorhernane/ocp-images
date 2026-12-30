@@ -1,6 +1,6 @@
 name: collabora
 version: "26.04.7.1"       # Collabora Online Development Edition (CODE) 26.04.7.1, office core 26.04.7
-revision: 2
+revision: 3
 base: registry.access.redhat.com/ubi10/ubi:latest
 platforms: [linux/amd64, linux/arm64]
 upstream: https://www.collaboraonline.com/code/

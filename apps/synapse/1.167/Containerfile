@@ -1,14 +1,16 @@
-# Synapse, the Matrix homeserver, on UBI 10 minimal with Python 3.12. Installed from PyPI into /opt/synapse with
+# Synapse, the Matrix homeserver, on Red Hat's hardened Python 3.13. Installed from PyPI into /opt/synapse with
 # PostgreSQL, Redis (workers), OIDC/JWT login, URL previews and user search; the exact package list it resolved is
 # kept in /opt/synapse/requirements.lock. Client API on 8008, metrics on 9000 (if enabled in the config).
 # Data (signing key, media) in /data. Any UID, read-only root.
-ARG BASE_IMAGE=registry.access.redhat.com/ubi10/ubi-minimal:latest
+ARG BASE_IMAGE=registry.access.redhat.com/hi/python:3.13
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/python:3.13-builder
 
-FROM registry.access.redhat.com/ubi10/ubi:latest AS build
+FROM ${BUILDER_IMAGE} AS build
+USER 0
 ARG APP_VERSION
-RUN dnf -y install --setopt=install_weak_deps=0 python3 python3-devel gcc libpq-devel libffi-devel \
+RUN dnf -y install --setopt=install_weak_deps=0 gcc "python3.13-devel-$(rpm -q --qf %{version} python3.13)" libpq-devel libffi-devel \
     && dnf clean all
-RUN set -eux; python3 -m venv /opt/synapse; \
+RUN set -eux; python3.13 -m venv /opt/synapse; \
     /opt/synapse/bin/pip install --no-cache-dir --upgrade pip; \
     /opt/synapse/bin/pip install --no-cache-dir \
       "matrix-synapse[postgres,redis,oidc,jwt,url-preview,user-search]==${APP_VERSION}"; \
@@ -16,30 +18,40 @@ RUN set -eux; python3 -m venv /opt/synapse; \
     /opt/synapse/bin/python -m synapse.app.homeserver --help >/dev/null; \
     find /opt/synapse -name '__pycache__' -prune -exec rm -rf {} +
 
-FROM ${BASE_IMAGE}
-ARG APP_VERSION
-ARG REVISION=2
-RUN microdnf -y install --nodocs --setopt=install_weak_deps=0 python3 libpq libffi shadow-utils \
- && microdnf clean all && rm -rf /var/cache/* /var/log/dnf*
-COPY --from=build /opt/synapse /opt/synapse
-COPY rootfs/ /
-RUN set -eux; useradd -u 1001 -g 0 -d /data -M -s /sbin/nologin synapse; microdnf -y remove shadow-utils >/dev/null 2>&1 || true; \
-    install -d -m 2775 -o 1001 -g 0 /data; chmod 0755 /usr/local/bin/synapse-entrypoint; \
-    /opt/synapse/bin/python -c "import synapse, psycopg2, txredisapi, authlib; print(synapse.__version__)"
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+USER 0
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      bash coreutils-single libpq libffi; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf* /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+COPY --from=build /opt/synapse /rootfs/opt/synapse
+COPY rootfs/ /rootfs/
+RUN set -eux; install -d -m 2775 -o 65532 -g 0 /rootfs/data; chmod 0755 /rootfs/usr/local/bin/synapse-entrypoint; \
+    chroot /rootfs /opt/synapse/bin/python -B -c "import synapse, psycopg2, txredisapi, authlib; print(synapse.__version__)"
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=1.167.1
+ARG REVISION=3
+COPY --from=builder /rootfs/ /
 LABEL org.opencontainers.image.title="synapse" \
       org.opencontainers.image.version="${APP_VERSION}" \
-      org.opencontainers.image.description="Synapse ${APP_VERSION} (Matrix homeserver) on UBI 10, non-root" \
+      org.opencontainers.image.description="Synapse ${APP_VERSION} (Matrix homeserver) on Red Hat Hardened Images, non-root" \
       org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.vendor="Hygor Hernane" \
       name="synapse" version="${APP_VERSION}" release="${REVISION}" \
       summary="Synapse ${APP_VERSION}" \
-      description="Synapse ${APP_VERSION}, the Matrix homeserver, on UBI 10 with Python 3.12: PostgreSQL, Redis, OIDC, JWT. Any UID." \
+      description="Synapse ${APP_VERSION}, the Matrix homeserver, on Red Hat's hardened Python 3.13: PostgreSQL, Redis, OIDC, JWT. Any UID." \
       io.k8s.display-name="Synapse ${APP_VERSION}" \
       io.openshift.expose-services="8008:http" \
       io.openshift.tags="synapse,matrix,chat,python"
-USER 1001
-ENV PATH=/opt/synapse/bin:$PATH HOME=/data
+USER 65532
+ENV TZ=UTC PATH=/opt/synapse/bin:/usr/local/bin:/usr/bin HOME=/data
 WORKDIR /data
 VOLUME /data
 EXPOSE 8008 9000

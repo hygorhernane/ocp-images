@@ -1,6 +1,6 @@
 name: pgadmin4
 version: "9.20"
-revision: 1
+revision: 2
 base: registry.access.redhat.com/hi/python:3.13   # builder: 3.13-builder
 platforms: [linux/amd64, linux/arm64]
 upstream: https://www.pgadmin.org

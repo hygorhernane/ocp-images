@@ -1,6 +1,6 @@
 name: drupal-fpm
 version: "11.5.1"
-revision: 3
+revision: 4
 base: quay.io/hygorhernane/php-fpm:8.5.14
 platforms: [linux/amd64, linux/arm64]
 upstream: https://www.drupal.org/project/drupal/releases

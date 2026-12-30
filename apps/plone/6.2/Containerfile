@@ -20,7 +20,7 @@ RUN set -eux; test -n "${APP_SHA256}"; curl -fsSL -o /tmp/constraints.txt "https
     echo "${APP_SHA256}  /tmp/constraints.txt" | sha256sum -c -; \
     python${PY_RELEASE} -m venv /opt/plone; /opt/plone/bin/pip install -q --no-cache-dir -c /tmp/constraints.txt pip setuptools wheel; \
     /opt/plone/bin/pip install -q --no-cache-dir -c /tmp/constraints.txt Plone "RelStorage==${RELSTORAGE_VERSION}" "psycopg2==${PSYCOPG2_VERSION}"; \
-    /opt/plone/bin/pip check
+    /opt/plone/bin/pip install -q --no-cache-dir docutils==0.23.1; /opt/plone/bin/pip check
 COPY build.py /tmp/build.py
 # Small changes to the packages (see build.py), translations and bytecode, so nothing has to be written at run time.
 RUN set -eux; /opt/plone/bin/python /tmp/build.py /opt/plone/lib/python${PY_RELEASE}/site-packages; \
@@ -43,7 +43,7 @@ RUN set -eux; chmod -R a+rX,go-w /rootfs/opt/plone /rootfs/usr/local/lib/plone; 
 
 FROM scratch
 ARG APP_VERSION=6.2.4
-ARG REVISION=1
+ARG REVISION=2
 COPY --from=builder /rootfs/ /
 LABEL org.opencontainers.image.title="plone" \
       org.opencontainers.image.version="${APP_VERSION}" \

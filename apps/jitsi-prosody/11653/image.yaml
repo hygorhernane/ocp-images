@@ -1,6 +1,6 @@
 name: jitsi-prosody
 version: "11653"          # Jitsi Meet stable release (stable/jitsi-meet_11653)
-revision: 2
+revision: 4
 base: registry.access.redhat.com/ubi10/ubi-minimal:latest
 platforms: [linux/amd64, linux/arm64]
 upstream: https://jitsi.org/meet

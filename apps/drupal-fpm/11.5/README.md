@@ -3,7 +3,7 @@
 Drupal 11.5 on [php-fpm](../../php-fpm/8.5) (Red Hat's hardened PHP-FPM 8.5; no shell, no package manager; the
 start-up script is PHP), with [Drush](https://www.drush.org) 13. Built the way Drupal recommends: Composer from
 `drupal/recommended-project`, where `drupal/core-recommended` pins every dependency. Serves FastCGI on port 9000;
-the generic [nginx](../../nginx/1.26) image sits in front with [`nginx-site.conf`](nginx-site.conf) and reads the
+the generic [nginx](../../nginx/1.30) image sits in front with [`nginx-site.conf`](nginx-site.conf) and reads the
 code straight from this image (image volume).
 
 The code is read-only. Everything Drupal writes is in `/var/drupal` (a volume): public files (`files/`, linked from
@@ -50,7 +50,7 @@ podman run --rm --pod drupal $ENV -v drupal:/var/drupal -e DRUPAL_ADMIN_PASSWORD
   -e DRUPAL_RECIPE=core/recipes/standard quay.io/hygorhernane/drupal-fpm:11.5 drupal-install
 podman run -d --pod drupal $ENV -v drupal:/var/drupal quay.io/hygorhernane/drupal-fpm:11.5
 podman run -d --pod drupal --mount type=image,source=quay.io/hygorhernane/drupal-fpm:11.5,destination=/app \
-  -v drupal:/var/drupal:ro -v ./nginx-site.conf:/etc/nginx/conf.d/default.conf:ro quay.io/hygorhernane/nginx:1.26
+  -v drupal:/var/drupal:ro -v ./nginx-site.conf:/etc/nginx/conf.d/default.conf:ro quay.io/hygorhernane/nginx:1.30
 ```
 
 The nginx site runs only Drupal's front controllers (`index.php`, `update.php`, `core/install.php`,

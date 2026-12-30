@@ -3,7 +3,7 @@
 [MediaWiki](https://www.mediawiki.org) 1.47 on [php-fpm](../../php-fpm/8.5) (Red Hat's hardened PHP-FPM 8.5; no
 shell, no package manager; the start-up script is PHP), with the extensions and skins of the release tarball
 (VisualEditor, DiscussionTools, Scribunto, Cite, Math, CheckUser and the rest). Serves FastCGI on port 9000; the
-generic [nginx](../../nginx/1.26) image sits in front with [`nginx-site.conf`](nginx-site.conf) and reads the code
+generic [nginx](../../nginx/1.30) image sits in front with [`nginx-site.conf`](nginx-site.conf) and reads the code
 straight from this image (image volume). The download is checked against the release signature
 ([`keys/mediawiki-release.asc`](keys/mediawiki-release.asc)), then pinned by checksum.
 
@@ -45,7 +45,7 @@ podman run --rm --pod wiki -v wiki:/var/mediawiki -e MEDIAWIKI_DB_HOST=127.0.0.1
   -e MEDIAWIKI_ADMIN_PASSWORD=change-me-please quay.io/hygorhernane/mediawiki-fpm:1.47 mediawiki-install
 podman run -d --pod wiki -v wiki:/var/mediawiki quay.io/hygorhernane/mediawiki-fpm:1.47
 podman run -d --pod wiki --mount type=image,source=quay.io/hygorhernane/mediawiki-fpm:1.47,destination=/app \
-  -v wiki:/var/mediawiki:ro -v ./nginx-site.conf:/etc/nginx/conf.d/default.conf:ro quay.io/hygorhernane/nginx:1.26
+  -v wiki:/var/mediawiki:ro -v ./nginx-site.conf:/etc/nginx/conf.d/default.conf:ro quay.io/hygorhernane/nginx:1.30
 ```
 
 No ImageMagick or shell in the image: thumbnails are made with PHP's GD (PNG, JPEG, GIF, WebP). Features that call

@@ -1,9 +1,8 @@
 name: statsd-exporter
 version: "0.31.0"
-revision: 1
+revision: 2
 base: registry.access.redhat.com/hi/static:latest   # Red Hat Hardened Images
 platforms: [linux/amd64, linux/arm64]
 upstream: https://github.com/prometheus/statsd_exporter
 license: Apache-2.0
-sha256_amd64: 5ecc9ef3f2ff3b0dc6e4b7f67a147b414ab2c296c5ec60f91424979b45e9a614   # the project's own checksum list
-sha256_arm64: 2a0b0028a6da4d051b612a8f8ac5ebe0eca89854dc6f77e0238cbb3c5d3b1301
+sha256: bb7b8ae98384bdbbd431329559ae401a81a3299a0b3150d4e1f997e27e98ee3e   # GitHub source archive of the commit behind v0.31.0

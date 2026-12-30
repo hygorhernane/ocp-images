@@ -1,9 +1,10 @@
-# CryptPad (end-to-end encrypted documents) on Red Hat's Node.js 22 minimal image (UBI 10). Source: the release tag,
+# CryptPad (end-to-end encrypted documents) on Red Hat's hardened Node.js 22. Source: the release tag,
 # checked against its pinned commit; npm packages from the lockfile (integrity hashes). Ports: 3000 (main origin and
 # websocket), 3001 (sandbox origin). Code read-only; config written at start into /tmp/cryptpad from CRYPTPAD_*
 # variables (or mount /etc/cryptpad/config.js and infra.js). Data and the generated "customize" pages in
 # /var/cryptpad. Any UID, read-only root.
-ARG BASE_IMAGE=registry.access.redhat.com/ubi10/nodejs-22-minimal:latest
+ARG BASE_IMAGE=registry.access.redhat.com/hi/nodejs:22
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/nodejs:22-builder
 
 FROM registry.access.redhat.com/ubi10/nodejs-22:latest AS build
 ARG APP_VERSION
@@ -12,32 +13,48 @@ USER 0
 RUN set -eux; git clone --depth 1 --branch "${APP_VERSION}" https://github.com/cryptpad/cryptpad.git /cryptpad; \
     test "$(git -C /cryptpad rev-parse HEAD)" = "${APP_COMMIT}"; rm -rf /cryptpad/.git
 WORKDIR /cryptpad
-RUN set -eux; npm ci --omit=dev --no-audit --no-fund; npm run install:components; \
+# Two libraries newer than in the release's lockfile, because of known security holes: name, version, checksum.
+RUN set -eux; node -e 'const f="package-lock.json",d=JSON.parse(fs.readFileSync(f)); for (const x of process.argv.slice(1)) { const [n,v,i]=x.split("@"), p=d.packages["node_modules/"+n]; if (!p) throw n; Object.assign(p,{version:v,resolved:`https://registry.npmjs.org/${n}/-/${n}-${v}.tgz`,integrity:i}); } fs.writeFileSync(f,JSON.stringify(d,null,2))' \
+      'ws@8.23.0@sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==' \
+      'minimatch@11.0.7@sha512-Tnk+M9mPjqKDZlUd77eMSjPjhnlBIa1mABOwetMryIshUwi1YmOBdGFfQnHgn4Z8A66eLT8ENzJrxwYmKfqrZg=='; \
+    npm ci --omit=dev --no-audit --no-fund; npm ls ws minimatch; npm run install:components; \
+    : "the Java server part of draw.io, which CryptPad does not use"; \
+    find . -path "*drawio/src/main/webapp/WEB-INF" -prune -exec rm -rf {} +; \
     rm -rf docs .github screenshot*.png docker-compose.yml Dockerfile docker-entrypoint.sh; \
     rm -rf customize; ln -s /var/cryptpad/customize customize; \
     chmod -R u=rwX,g=rX,o=rX /cryptpad
 
-FROM ${BASE_IMAGE}
-ARG APP_VERSION
-ARG REVISION=2
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
 USER 0
-COPY --from=build /cryptpad /cryptpad
-COPY rootfs/ /
-RUN set -eux; install -d -m 2775 -o 1001 -g 0 /var/cryptpad; chmod 0755 /usr/local/bin/cryptpad-entrypoint
+COPY --from=runtime / /rootfs/
+# The runtime without npm: the program does not use it, and it carries libraries of its own.
+RUN set -eux; p=$(rpm --root /rootfs -qa --qf '%{name}\n' | grep -E '^nodejs[0-9.]*-npm(-bin)?$' || true); [ -z "$p" ] || rpm --root /rootfs -e --nodeps --noscripts $p; \
+    rm -rf /rootfs/usr/lib/node_modules*/npm /rootfs/usr/bin/npm /rootfs/usr/bin/npx; chroot /rootfs /usr/bin/node --version
+COPY --from=build /cryptpad /rootfs/cryptpad
+COPY rootfs/ /rootfs/
+RUN set -eux; install -d -m 2775 -o 65532 -g 0 /rootfs/var/cryptpad; chmod 0755 /rootfs/usr/local/bin/cryptpad-entrypoint
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=2026.10.2
+ARG REVISION=4
+COPY --from=builder /rootfs/ /
 LABEL org.opencontainers.image.title="cryptpad" \
       org.opencontainers.image.version="${APP_VERSION}" \
-      org.opencontainers.image.description="CryptPad ${APP_VERSION} on Node.js 22 (UBI 10), non-root" \
+      org.opencontainers.image.description="CryptPad ${APP_VERSION} on Red Hat's hardened Node.js 22, non-root" \
       org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later" \
       org.opencontainers.image.vendor="Hygor Hernane" \
       name="cryptpad" version="${APP_VERSION}" release="${REVISION}" \
       summary="CryptPad ${APP_VERSION}" \
-      description="CryptPad ${APP_VERSION}, encrypted collaborative documents, on Red Hat Node.js 22 (UBI 10). Code read-only; data in /var/cryptpad. Any UID." \
+      description="CryptPad ${APP_VERSION}, encrypted collaborative documents, on Red Hat's hardened Node.js 22. Code read-only; data in /var/cryptpad. Any UID." \
       io.k8s.display-name="CryptPad ${APP_VERSION}" \
       io.openshift.expose-services="3000:http,3001:sandbox" \
       io.openshift.tags="cryptpad,office,collaboration,nodejs"
-USER 1001
-ENV HOME=/tmp NODE_ENV=production CRYPTPAD_CONFIG=/tmp/cryptpad/config.js CRYPTPAD_CONFIG_INFRA=/tmp/cryptpad/infra.js
+USER 65532
+ENV TZ=UTC HOME=/tmp NODE_ENV=production CRYPTPAD_CONFIG=/tmp/cryptpad/config.js CRYPTPAD_CONFIG_INFRA=/tmp/cryptpad/infra.js
 WORKDIR /cryptpad
 VOLUME /var/cryptpad
 EXPOSE 3000 3001

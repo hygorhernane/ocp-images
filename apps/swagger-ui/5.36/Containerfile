@@ -1,7 +1,8 @@
 # Swagger UI 5.36.0: shows the documentation of an API and lets people try it. The project's own web files
 # (SHA-256 pinned) served by our nginx image on port 8080. Nothing is stored on the server. Runs as any UID with a
 # read-only root.
-ARG BASE_IMAGE=quay.io/hygorhernane/nginx:1.26
+ARG BASE_IMAGE=quay.io/hygorhernane/nginx:1.30
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/nginx:1.30-builder
 
 FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
 ARG APP_VERSION=5.36.0
@@ -12,25 +13,41 @@ RUN set -eux; curl -fsSLo d "https://registry.npmjs.org/swagger-ui-dist/-/swagge
     tar -xzf d -C w --strip-components=1; cd w; rm -f *.map *.txt absolute-path.js index.js package.json README.md swagger-ui-es-bundle*.js swagger-initializer.js; ln -s /tmp/swagger-ui/swagger-initializer.js swagger-initializer.js; ln -s /etc/swagger-ui specs; \
     chmod -R u=rwX,g=rX,o=rX /src/w
 
-FROM ${BASE_IMAGE}
-ARG APP_VERSION=5.36.0
-ARG REVISION=1
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
 USER 0
-COPY --from=fetch /src/w/ /usr/share/swagger-ui/
-COPY rootfs/ /
-RUN chmod 0755 /usr/local/bin/swagger-ui-entrypoint
-USER 1001
+COPY --from=runtime / /rootfs/
+# The start script writes the settings, so this image has a small shell. Its packages stay in the package list for scanners.
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      bash coreutils-single sed; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf* /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+COPY --from=fetch /src/w/ /rootfs/usr/share/swagger-ui/
+COPY rootfs/ /rootfs/
+RUN chmod 0755 /rootfs/usr/local/bin/swagger-ui-entrypoint
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=5.36.0
+ARG REVISION=2
+COPY --from=builder /rootfs/ /
 LABEL org.opencontainers.image.title="swagger-ui" \
       org.opencontainers.image.version="${APP_VERSION}" \
-      org.opencontainers.image.description="Swagger UI ${APP_VERSION} on nginx, UBI 10, non-root" \
+      org.opencontainers.image.description="Swagger UI ${APP_VERSION} on hardened nginx, non-root" \
       org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.vendor="Hygor Hernane" \
       name="swagger-ui" version="${APP_VERSION}" release="${REVISION}" \
       summary="Swagger UI ${APP_VERSION}, shows the documentation of an API and lets people try it" \
-      description="Swagger UI served by nginx on UBI 10. Any UID, read-only root." \
+      description="Swagger UI served by Red Hat's hardened nginx. Any UID, read-only root." \
       io.k8s.display-name="Swagger UI ${APP_VERSION}" \
       io.openshift.tags="swagger-ui,openapi,api,documentation,static" \
       io.openshift.expose-services="8080:http"
+ENV HOME=/tmp TZ=UTC
+EXPOSE 8080
+STOPSIGNAL SIGQUIT
+USER 65532
 ENTRYPOINT ["/usr/local/bin/swagger-ui-entrypoint"]
 CMD ["nginx", "-e", "/dev/stderr", "-g", "daemon off;"]

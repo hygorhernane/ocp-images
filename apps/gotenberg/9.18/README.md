@@ -2,7 +2,7 @@
 
 [Gotenberg](https://gotenberg.dev): an HTTP API on port 3000 that converts HTML, Markdown and web pages (headless
 Chromium) and Office documents (LibreOffice 26.8, through Gotenberg's `lok` helper and LibreOfficeKit) to PDF, and
-merges, splits and edits PDFs. Gotenberg v9.18.0 and lok v0.0.25 are built from their source tags (commits checked,
+merges, splits and edits PDFs. Gotenberg v9.18.1 and lok v0.0.25 are built from their source tags (commits checked,
 Go modules verified, Go toolchain checksum pinned).
 
 UBI 10 minimal, with every system library from UBI (no EPEL):

@@ -1,6 +1,6 @@
 name: odoo
 version: "20.0"
-revision: 2
+revision: 3
 base: registry.access.redhat.com/hi/python:3.13   # Red Hat Hardened Images; builder: 3.13-builder
 platforms: [linux/amd64]                          # arm64 needs the wkhtmltox aarch64 checksum pinned first
 upstream: https://www.odoo.com

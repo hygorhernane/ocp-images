@@ -1,7 +1,7 @@
 # valkey 9.2
 
-Valkey (the open-source Redis fork) 9.2, built from the release source (checksum from valkey-hashes) with TLS, on
-UBI 10. Default config is a cache: no RDB snapshots, no AOF. Port 6379. Any UID, read-only root.
+Valkey (the open-source Redis fork) 9.2 with TLS, from
+Red Hat's hardened image (`hi/valkey`), plus curl and gawk for the start scripts of our chart. Default config is a cache: no RDB snapshots, no AOF. Port 6379. Any UID, read-only root.
 
 | Variable | Use |
 |---|---|

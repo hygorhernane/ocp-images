@@ -9,16 +9,31 @@ RUN microdnf -y install tar gzip && microdnf clean all
 RUN set -eux; cd /tmp; curl -fsSL -o c.tgz "https://archive.apache.org/dist/cassandra/${APP_VERSION}/apache-cassandra-${APP_VERSION}-bin.tar.gz"; \
     echo "$APP_SHA512  c.tgz" | sha512sum -c -; mkdir -p /rootfs/opt/cassandra; tar -xzf c.tgz -C /rootfs/opt/cassandra --strip-components=1; \
     rm -rf /rootfs/opt/cassandra/doc /rootfs/opt/cassandra/javadoc; chmod -R a+rX,go-w /rootfs/opt/cassandra; ln -s /tmp/cassandra-logs /rootfs/opt/cassandra/logs
+# Newer versions of libraries with known holes (jars.txt: SHA-256, path in Maven Central, file it replaces).
+COPY jars.txt /tmp/jars.txt
+RUN set -eu; cd /rootfs/opt/cassandra/lib; while read -r sum path old; do \
+      test -f "$old"; rm "$old"; curl -fsSLO "https://repo1.maven.org/maven2/$path"; echo "$sum  ${path##*/}" | sha256sum -c --quiet -; \
+    done < /tmp/jars.txt; chmod 0644 ./*.jar
 COPY rootfs/ /rootfs/
 RUN chmod 0755 /rootfs/usr/local/bin/cassandra-entrypoint
 
-FROM ${BASE_IMAGE}
+FROM ${BASE_IMAGE} AS full
 ARG APP_VERSION=5.0.9
-ARG REVISION=1
 USER 0
 RUN microdnf -y install --nodocs --setopt=install_weak_deps=0 python3 procps-ng hostname findutils util-linux && microdnf clean all && rm -rf /var/cache/* /var/log/dnf* \
  && install -d -m 2775 -o 1001 -g 0 /var/lib/cassandra
 COPY --from=fetch /rootfs/ /
+# The image without what only installing needs, or nothing here loads: the package manager, curl and the like.
+FROM registry.access.redhat.com/ubi9/ubi:latest AS trim
+COPY --from=full / /rootfs/
+RUN set -eux; rpm --root /rootfs -e --nodeps --noscripts $(rpm --root /rootfs -qa --qf '%{name}\n' | grep -xE 'microdnf|libdnf.*|dnf-data|librepo|libsolv|libmodulemd|librhsm|json-glib|libpeas.*|gobject-introspection|rpm|rpm-libs|rpm-sequoia|libarchive|curl|curl-minimal|libcurl.*|gnupg2|gpgme|libassuan|libksba|npth|libreport-filesystem|popt|lua|lua-libs|lua-posix|libyaml|rootfiles|cups-libs|avahi-libs|alsa-lib|dejavu-sans-fonts|langpacks-core-font-en|gnutls|libusbx|copy-jdk-configs|cracklib|cracklib-dicts|libpwquality|openldap|cyrus-sasl-lib|krb5-libs|libverto|keyutils-libs|libevent|crypto-policies-scripts|python3-pip-wheel|python3-setuptools-wheel|shadow-utils|libsemanage|glib2|libmount|tar|gzip|lksctp-tools|libxml2|openssl'); \
+    rm -rf /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/var/lib/rhsm /rootfs/etc/dnf /rootfs/etc/yum.repos.d /rootfs/root/buildinfo; \
+    ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/rpm' -o -path '*/bin/curl' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=5.0.9
+ARG REVISION=2
+COPY --from=trim /rootfs/ /
 LABEL org.opencontainers.image.title="cassandra" \
       org.opencontainers.image.version="${APP_VERSION}" \
       org.opencontainers.image.description="Apache Cassandra ${APP_VERSION} on UBI 9 OpenJDK 17" \
@@ -31,7 +46,7 @@ LABEL org.opencontainers.image.title="cassandra" \
       io.k8s.display-name="Apache Cassandra ${APP_VERSION}" \
       io.openshift.tags="cassandra,database" \
       io.openshift.expose-services="9042:cql,7000:cluster"
-ENV CASSANDRA_HOME=/opt/cassandra CASSANDRA_CONF=/tmp/cassandra-conf CASSANDRA_LOG_DIR=/tmp/cassandra-logs PATH=/opt/cassandra/bin:/usr/local/bin:/usr/bin HOME=/tmp TZ=UTC
+ENV JAVA_HOME=/usr/lib/jvm/jre LANG=C.UTF-8 CASSANDRA_HOME=/opt/cassandra CASSANDRA_CONF=/tmp/cassandra-conf CASSANDRA_LOG_DIR=/tmp/cassandra-logs PATH=/opt/cassandra/bin:/usr/local/bin:/usr/bin HOME=/tmp TZ=UTC
 VOLUME /var/lib/cassandra
 EXPOSE 7000 7001 7199 9042
 USER 1001

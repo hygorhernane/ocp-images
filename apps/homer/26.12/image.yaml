@@ -1,7 +1,7 @@
 name: homer
 version: "26.12.4"
-revision: 1
-base: quay.io/hygorhernane/nginx:1.26
+revision: 2
+base: quay.io/hygorhernane/nginx:1.30
 platforms: [linux/amd64, linux/arm64]
 upstream: https://github.com/bastienwirtz/homer
 license: Apache-2.0

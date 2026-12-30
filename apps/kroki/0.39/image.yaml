@@ -1,6 +1,6 @@
 name: kroki
 version: "0.39.0"
-revision: 1
+revision: 2
 base: registry.access.redhat.com/ubi10/ubi:latest
 platforms: [linux/amd64, linux/arm64]
 upstream: https://kroki.io

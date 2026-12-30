@@ -2,7 +2,7 @@
 
 WordPress 7.2 on [php-fpm](../../php-fpm/8.5) (Red Hat's hardened PHP-FPM 8.5; no shell, no package manager; the
 start-up script is PHP), with [WP-CLI](https://wp-cli.org) 3.0. Serves FastCGI on port 9000; the generic
-[nginx](../../nginx/1.26) image sits in front with [`nginx-site.conf`](nginx-site.conf) and reads the code straight
+[nginx](../../nginx/1.30) image sits in front with [`nginx-site.conf`](nginx-site.conf) and reads the code straight
 from this image (image volume).
 
 WordPress core is read-only and is updated by new images, not by WordPress itself (core auto-updates are off).
@@ -33,7 +33,7 @@ podman run --rm --pod wp $ENV -v wp:/var/wordpress quay.io/hygorhernane/wordpres
   wp core install --url=http://localhost:8080 --title=Demo --admin_user=admin --admin_password=change-me \
   --admin_email=admin@example.com --skip-email
 podman run -d --pod wp --mount type=image,source=quay.io/hygorhernane/wordpress-fpm:7.2,destination=/app \
-  -v wp:/var/wordpress:ro -v ./nginx-site.conf:/etc/nginx/conf.d/default.conf:ro quay.io/hygorhernane/nginx:1.26
+  -v wp:/var/wordpress:ro -v ./nginx-site.conf:/etc/nginx/conf.d/default.conf:ro quay.io/hygorhernane/nginx:1.30
 ```
 
 `wp` works in any container from this image: `wp plugin install <name> --activate`, `wp theme list`,

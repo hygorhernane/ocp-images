@@ -1,7 +1,8 @@
 # draw.io 33.0.9: diagram editor that works in the browser. The project's own web files (SHA-256 pinned) served by our
 # nginx image on port 8080. Nothing is stored on the server and nothing is sent to other sites: the browser is told
 # to talk to this server only. Any UID, read-only root.
-ARG BASE_IMAGE=quay.io/hygorhernane/nginx:1.26
+ARG BASE_IMAGE=quay.io/hygorhernane/nginx:1.30
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/nginx:1.30-builder
 
 FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
 ARG APP_VERSION=33.0.9
@@ -13,25 +14,41 @@ RUN set -eux; curl -fsSLo d.tgz "https://github.com/jgraph/drawio/archive/refs/t
     cd drawio; rm -rf WEB-INF META-INF connect teams.html onedrive3.html monday-app-association.json; find . -name '*.map' -delete; \
     rm js/PreConfig.js; ln -s /tmp/drawio/PreConfig.js js/PreConfig.js; chmod -R u=rwX,g=rX,o=rX .
 
-FROM ${BASE_IMAGE}
-ARG APP_VERSION=33.0.9
-ARG REVISION=1
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
 USER 0
-COPY --from=fetch /src/drawio/ /usr/share/drawio/
-COPY rootfs/ /
-RUN rm -f /etc/nginx/conf.d/default.conf.disabled; chmod 0755 /usr/local/bin/drawio-entrypoint
-USER 1001
+COPY --from=runtime / /rootfs/
+# The start script writes the settings, so this image has a small shell. Its packages stay in the package list for scanners.
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      bash coreutils-single sed; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf* /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+COPY --from=fetch /src/drawio/ /rootfs/usr/share/drawio/
+COPY rootfs/ /rootfs/
+RUN rm -f /rootfs/etc/nginx/conf.d/default.conf.disabled; chmod 0755 /rootfs/usr/local/bin/drawio-entrypoint
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=33.0.9
+ARG REVISION=2
+COPY --from=builder /rootfs/ /
 LABEL org.opencontainers.image.title="drawio" \
       org.opencontainers.image.version="${APP_VERSION}" \
-      org.opencontainers.image.description="draw.io ${APP_VERSION} on nginx, UBI 10, non-root" \
+      org.opencontainers.image.description="draw.io ${APP_VERSION} on hardened nginx, non-root" \
       org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.vendor="Hygor Hernane" \
       name="drawio" version="${APP_VERSION}" release="${REVISION}" \
       summary="draw.io ${APP_VERSION}, diagram editor in the browser" \
-      description="draw.io served by nginx on UBI 10. Any UID, read-only root." \
+      description="draw.io served by Red Hat's hardened nginx. Any UID, read-only root." \
       io.k8s.display-name="draw.io ${APP_VERSION}" \
       io.openshift.tags="drawio,diagrams,documentation,static" \
       io.openshift.expose-services="8080:http"
+ENV HOME=/tmp TZ=UTC
+EXPOSE 8080
+STOPSIGNAL SIGQUIT
+USER 65532
 ENTRYPOINT ["/usr/local/bin/drawio-entrypoint"]
 CMD ["nginx", "-e", "/dev/stderr", "-g", "daemon off;"]

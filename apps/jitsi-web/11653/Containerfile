@@ -1,7 +1,8 @@
 # Jitsi Meet web client (the official built files) on our nginx: serves the app on 8080 and passes XMPP
 # (websocket and BOSH) to Prosody and the bridge websocket to the videobridge. config.js and the proxy targets
 # are written into /tmp at start from variables. Any UID, read-only root.
-ARG BASE_IMAGE=quay.io/hygorhernane/nginx:1.26
+ARG BASE_IMAGE=quay.io/hygorhernane/nginx:1.30
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/nginx:1.30-builder
 
 FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
 ARG DEB=jitsi-meet-web_1.0.9754-1_all.deb
@@ -11,13 +12,26 @@ RUN set -eux; test -n "${DEB_SHA256}"; curl -fsSLo /tmp/pkg.deb "https://downloa
     echo "${DEB_SHA256}  /tmp/pkg.deb" | sha256sum -c -; mkdir /x; cd /x; ar x /tmp/pkg.deb; tar --zstd -xf data.tar.zst; \
     rm -f /tmp/pkg.deb data.tar.zst control.tar.* debian-binary
 
-FROM ${BASE_IMAGE}
-ARG APP_VERSION
-ARG REVISION=2
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
 USER 0
-COPY --from=fetch /x/usr/share/jitsi-meet /usr/share/jitsi-meet
-COPY rootfs/ /
-RUN chmod 0755 /usr/local/bin/jitsi-web-entrypoint && ln -sf /tmp/jitsi/config.js /usr/share/jitsi-meet/config.js
+COPY --from=runtime / /rootfs/
+# The start script writes the settings, so this image has a small shell. Its packages stay in the package list for scanners.
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      bash coreutils-single sed; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf* /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+COPY --from=fetch /x/usr/share/jitsi-meet /rootfs/usr/share/jitsi-meet
+COPY rootfs/ /rootfs/
+RUN chmod 0755 /rootfs/usr/local/bin/jitsi-web-entrypoint && ln -sf /tmp/jitsi/config.js /rootfs/usr/share/jitsi-meet/config.js
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION
+ARG REVISION=3
+COPY --from=builder /rootfs/ /
 LABEL org.opencontainers.image.title="jitsi-web" \
       org.opencontainers.image.version="${APP_VERSION}" \
       org.opencontainers.image.description="Jitsi Meet web client on nginx" \
@@ -30,7 +44,9 @@ LABEL org.opencontainers.image.title="jitsi-web" \
       io.k8s.display-name="jitsi-web ${APP_VERSION}" \
       io.openshift.expose-services="8080:http" \
       io.openshift.tags="jitsi,video-conferencing,webrtc,nginx"
-USER 1001
 EXPOSE 8080
+ENV HOME=/tmp TZ=UTC
+STOPSIGNAL SIGQUIT
+USER 65532
 ENTRYPOINT ["/usr/local/bin/jitsi-web-entrypoint"]
 CMD ["nginx", "-g", "daemon off;"]

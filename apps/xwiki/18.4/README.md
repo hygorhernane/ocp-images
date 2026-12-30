@@ -1,6 +1,6 @@
 # xwiki 18.4
 
-XWiki 18.4 LTS on Tomcat 10.1 and Red Hat's OpenJDK 25 runtime (UBI 10), with the PostgreSQL driver. Port 8080.
+XWiki 18.4 LTS on Tomcat 10.1 and Red Hat's hardened OpenJDK 25, with the PostgreSQL driver. Port 8080.
 The web app is read-only: `hibernate.cfg.xml` and `xwiki.cfg` are written at each start into `/tmp/xwiki-conf`
 and served over `WEB-INF` by Tomcat. Data (attachments, extensions, Solr index) in `/var/xwiki`. Any UID.
 

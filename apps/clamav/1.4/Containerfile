@@ -8,13 +8,15 @@ RUN dnf -y install https://dl.fedoraproject.org/pub/epel/epel-release-latest-10.
  && dnf -y install --installroot /rootfs --releasever 10 --nodocs --setopt=install_weak_deps=0 \
       --setopt=reposdir=/etc/yum.repos.d \
       glibc-minimal-langpack coreutils-single bash ca-certificates clamd clamav clamav-freshclam \
+ && : "packages that only the installation needs: systemd, D-Bus, user and disk tools" \
+ && rpm --root /rootfs -e --nodeps --noscripts $(rpm --root /rootfs -qa --qf '%{name}\n' | grep -xE 'systemd|systemd-(pam|shared|udev|sysusers|tmpfiles).*|dbus.*|shadow-utils|util-linux.*|lib(fdisk|mount|blkid|smartcols|semanage|seccomp|uuid|econf|cap-ng|ffi|tasn1)|pam-libs|audit-libs|p11-kit.*|alternatives|findutils|kmod.*|cryptsetup-libs|device-mapper.*') \
  && dnf --installroot /rootfs clean all \
  && rm -rf /rootfs/var/cache/* /rootfs/var/log/dnf* /rootfs/usr/share/doc /rootfs/usr/share/man \
            /rootfs/etc/yum.repos.d/epel*.repo
 
 FROM scratch
 ARG APP_VERSION=1.4
-ARG REVISION=2
+ARG REVISION=3
 COPY --from=build /rootfs/ /
 COPY rootfs/ /
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/clamav-entrypoint

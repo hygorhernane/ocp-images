@@ -15,8 +15,9 @@ USER 0
 RUN dnf -y install --setopt=install_weak_deps=0 gcc gcc-c++ tar gzip "python${PY_RELEASE}-devel-$(rpm -q --qf %{version} python${PY_RELEASE})"  && dnf clean all
 RUN set -eux; python${PY_RELEASE} -m venv /opt/venv; /opt/venv/bin/pip install --no-cache-dir --upgrade pip; \
     curl -fsSL -o "/tmp/mlflow-${APP_VERSION}-py3-none-any.whl" "https://files.pythonhosted.org/packages/py3/m/mlflow/mlflow-${APP_VERSION}-py3-none-any.whl"; echo "$APP_SHA256  /tmp/mlflow-${APP_VERSION}-py3-none-any.whl" | sha256sum -c -; \
-    /opt/venv/bin/pip install --no-cache-dir "/tmp/mlflow-${APP_VERSION}-py3-none-any.whl[auth]" psycopg2-binary pymysql boto3 prometheus-flask-exporter; \
-    /opt/venv/bin/pip freeze > /opt/venv/requirements.txt; /opt/venv/bin/pip uninstall -y pip; find /opt/venv -name '__pycache__' -prune -exec rm -rf {} +
+    /opt/venv/bin/pip install --no-cache-dir "/tmp/mlflow-${APP_VERSION}-py3-none-any.whl[auth]" 'psycopg[binary]' psycopg2-binary pymysql boto3 prometheus-flask-exporter; \
+    /opt/venv/bin/pip freeze > /opt/venv/requirements.txt; /opt/venv/bin/pip uninstall -y pip; find /opt/venv -name '__pycache__' -prune -exec rm -rf {} +; \
+    /opt/venv/bin/python -m compileall -q -j 0 --invalidation-mode unchecked-hash /opt/venv/lib >/dev/null || true      # without this every start compiles thousands of files
 
 COPY --from=runtime / /rootfs/
 RUN set -eux; \
@@ -31,7 +32,7 @@ RUN set -eux; ! find /rootfs \( -path '*/bin/sh' -o -path '*/bin/bash' -o -path 
 
 FROM scratch
 ARG APP_VERSION=3.19.0
-ARG REVISION=1
+ARG REVISION=3
 COPY --from=builder /rootfs/ /
 LABEL org.opencontainers.image.title="mlflow" \
       org.opencontainers.image.version="${APP_VERSION}" \

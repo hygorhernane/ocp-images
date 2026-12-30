@@ -1,6 +1,8 @@
 # uptime-kuma: Uptime Kuma (uptime monitoring with status pages) on Red Hat's hardened Node.js 24 (Red Hat Hardened
-# Images). Source from the release tag (commit pinned), server packages from its package-lock (npm ci), the built
-# web front end from the release (digest pinned). Runs as any UID with a read-only root; data in /app/data.
+# Images). Source from the release tag (commit pinned), the built web front end from the release (digest pinned).
+# Server packages: package.json and package-lock.json next to this file are those of the release with newer versions of
+# libraries that have known holes. Made with: npm audit fix, only versions that are at least 14 days old.
+# Runs as any UID with a read-only root; data in /app/data.
 # Left out from upstream's image: the embedded MariaDB, Chromium (the "real browser" monitor) and Apprise.
 ARG NODE_RELEASE=24
 ARG BASE_IMAGE=registry.access.redhat.com/hi/nodejs:${NODE_RELEASE}
@@ -13,20 +15,33 @@ ARG DIST_SHA256=1b31b32c0973ddab317f1cad577bc4a24f5de836b325c1679cfdedb84ef1bc55
 USER 0
 RUN dnf -y install --setopt=install_weak_deps=0 git-core gcc-c++ make python3 tar gzip && dnf clean all
 WORKDIR /src
+COPY package.json package-lock.json /lock/
 RUN set -eux; \
     git -c advice.detachedHead=false clone -q --depth 1 --branch "${APP_VERSION}" https://github.com/louislam/uptime-kuma.git .; \
-    test "$(git rev-parse HEAD)" = "${APP_COMMIT}"; rm -rf .git; \
+    test "$(git rev-parse HEAD)" = "${APP_COMMIT}"; rm -rf .git; test "$(node -p 'require("./package.json").version')" = "$(node -p 'require("/lock/package.json").version')"; \
+    cp /lock/package.json /lock/package-lock.json .; \
     export PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=1 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1; \
     npm ci --omit=dev --no-audit --no-fund; npm cache clean --force; \
+    : "only needed to install or to build SQLite's driver"; \
+    rm -rf node_modules/tar node_modules/node-gyp node_modules/cacache node_modules/make-fetch-happen node_modules/.bin extra/download-dist.js; \
     curl -fsSL -o /tmp/dist.tgz "https://github.com/louislam/uptime-kuma/releases/download/${APP_VERSION}/dist.tar.gz"; \
     echo "${DIST_SHA256}  /tmp/dist.tgz" | sha256sum -c -; \
     rm -rf dist; tar -xzf /tmp/dist.tgz -C /src; test -f dist/index.html; \
     rm -rf docker test .github .devcontainer extra/healthcheck* 2>/dev/null || true; \
     mkdir -p data; chgrp -R 0 /src; chmod -R g=u /src; chmod -R a-w /src; chmod 0775 /src/data; chmod 0664 /src/db/*.db
 
-FROM ${BASE_IMAGE}
+# The runtime without npm: the program doesn't use it, and it carries libraries of its own.
+FROM ${BASE_IMAGE} AS runtime
+FROM ${BUILDER_IMAGE} AS base
+USER 0
+COPY --from=runtime / /base
+RUN set -eux; rm -rf /base/usr/lib/node_modules/npm /base/usr/lib/node_modules/corepack /base/usr/bin/npm /base/usr/bin/npx /base/usr/bin/corepack; \
+    p=$(rpm --root /base -qa --qf '%{name}\n' | grep -E '^nodejs[0-9.]*-npm|^npm$' || true); [ -z "$p" ] || rpm --root /base -e --nodeps --noscripts $p; chroot /base /usr/bin/node --version
+
+FROM scratch
+COPY --from=base /base /
 ARG APP_VERSION=2.5.13
-ARG REVISION=2
+ARG REVISION=3
 COPY --from=builder /src /app
 LABEL org.opencontainers.image.title="uptime-kuma" \
       org.opencontainers.image.version="${APP_VERSION}" \

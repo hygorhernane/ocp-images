@@ -1,0 +1,60 @@
+# nats 0.5.2: the command line client of NATS (streams, consumers, key-value buckets, backups, speed tests).
+# Built from the project's source with a current Go; Go's checksum database checks every module.
+# On Red Hat's minimal hardened base (hi/core-runtime) with bash, coreutils, grep and sed, because it is made for scripts and
+# for a terminal inside the cluster. No package manager. Any UID, read-only root.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS build
+ARG TARGETARCH=amd64
+ARG GO_VERSION=1.27.5
+ARG APP_VERSION=0.5.2
+ARG APP_COMMIT=9220732d8cab725e891a55855e61cc5e94ef7c89
+ARG APP_SHA256=9cbab2d76012f05308032062925e5ddb8b8000d883dce1fe39f3e1e223603af2
+RUN microdnf -y install --nodocs tar gzip && microdnf clean all
+RUN set -eu; case "$TARGETARCH" in \
+      amd64) sum=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;; \
+      arm64) sum=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o /tmp/go.tgz "https://go.dev/dl/go${GO_VERSION}.linux-${TARGETARCH}.tar.gz"; \
+    echo "$sum  /tmp/go.tgz" | sha256sum -c -; tar -C /usr/local -xzf /tmp/go.tgz; rm /tmp/go.tgz
+ENV PATH=/usr/local/go/bin:/usr/bin GOTOOLCHAIN=local CGO_ENABLED=0
+RUN set -eux; mkdir -p /src /rootfs/usr/local/bin /rootfs/usr/share/licenses/nats-cli; cd /src; \
+    curl -fsSL -o /tmp/app.tgz "https://github.com/nats-io/natscli/archive/${APP_COMMIT}.tar.gz"; \
+    echo "${APP_SHA256}  /tmp/app.tgz" | sha256sum -c -; tar -xzf /tmp/app.tgz --strip-components=1; \
+    go get github.com/nats-io/nats-server/v2@v2.15.4; go mod tidy; \
+    go build -trimpath -ldflags="-s -w -X main.version=${APP_VERSION}" -o /rootfs/usr/local/bin/nats ./nats; \
+    cp LICENSE /rootfs/usr/share/licenses/nats-cli/
+
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
+USER 0
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      bash coreutils-single grep sed; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf* /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+COPY --from=build /rootfs/ /rootfs/
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION=0.5.2
+ARG REVISION=2
+COPY --from=builder /rootfs/ /
+LABEL org.opencontainers.image.title="nats-cli" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Command line client for NATS ${APP_VERSION}, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="nats-cli" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Command line client for NATS ${APP_VERSION}" \
+      description="The nats command, built from source, on Red Hat Hardened Images with a small shell. No package manager, runs as any UID with a read-only root." \
+      io.k8s.display-name="NATS client ${APP_VERSION}" \
+      io.openshift.tags="nats,client,cli"
+ENV PATH=/usr/local/bin:/usr/bin HOME=/tmp XDG_CONFIG_HOME=/tmp TZ=UTC
+WORKDIR /tmp
+USER 65532
+ENTRYPOINT ["/usr/local/bin/nats"]
+CMD ["--help"]

@@ -1,6 +1,6 @@
 # cryptpad 2026.10
 
-CryptPad (end-to-end encrypted documents) on Red Hat's Node.js 22 minimal image (UBI 10). Source is the release
+CryptPad (end-to-end encrypted documents) on Red Hat's hardened Node.js 22. Source is the release
 tag, checked against its commit; npm packages come from the lockfile. Ports 3000 (main origin and websocket) and
 3001 (sandbox origin). Code read-only; data and the pages CryptPad builds for your address at each start are in
 `/var/cryptpad`. Any UID.

@@ -1,6 +1,6 @@
 # openproject 18.0
 
-OpenProject 18 (Community edition) on UBI 10 with Ruby 4.0 (built from its checked source). One image runs the
+OpenProject 18 (Community edition) on Red Hat's hardened Ruby 4.0. One image runs the
 web server (Puma, port 8080) and the background worker (GoodJob), like upstream's "slim" image; the BIM/3D
 converters are left out. Code read-only; attachments in `/var/openproject/assets`; Rails' tmp in `/tmp`. Any UID.
 
@@ -14,7 +14,7 @@ Main settings (OpenProject's own variables; `SECRET_KEY_BASE` and `DATABASE_URL`
 
 | Variable | Use |
 |---|---|
-| `DATABASE_URL` | `postgres://user:pass@host/db` (PostgreSQL 16 or 17) |
+| `DATABASE_URL` | `postgres://user:pass@host/db` (PostgreSQL 16 or newer; the client for backups is version 19) |
 | `SECRET_KEY_BASE` | long random value, same in every pod |
 | `OPENPROJECT_HOST__NAME`, `OPENPROJECT_HTTPS` | public host name; `true` behind an https Route |
 | `OPENPROJECT_RAILS__CACHE__STORE`, `OPENPROJECT_CACHE__MEMCACHE__SERVER` | `memcache` and `host:11211` when running more than one pod |

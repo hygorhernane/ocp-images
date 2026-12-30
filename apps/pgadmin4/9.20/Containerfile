@@ -16,7 +16,8 @@ RUN dnf -y install --setopt=install_weak_deps=0 gcc gcc-c++ tar gzip "python${PY
 RUN set -eux; python${PY_RELEASE} -m venv /opt/venv; /opt/venv/bin/pip install --no-cache-dir --upgrade pip; \
     curl -fsSL -o "/tmp/pgadmin4-${APP_VERSION}-py3-none-any.whl" "https://files.pythonhosted.org/packages/py3/p/pgadmin4/pgadmin4-${APP_VERSION}-py3-none-any.whl"; echo "$APP_SHA256  /tmp/pgadmin4-${APP_VERSION}-py3-none-any.whl" | sha256sum -c -; \
     /opt/venv/bin/pip install --no-cache-dir "/tmp/pgadmin4-${APP_VERSION}-py3-none-any.whl" gunicorn; mkdir -p /etc/pgadmin; ln -s /opt/venv/lib/python${PY_RELEASE}/site-packages/pgadmin4 /opt/venv/pgadmin4; \
-    /opt/venv/bin/pip freeze > /opt/venv/requirements.txt; /opt/venv/bin/pip uninstall -y pip; find /opt/venv -name '__pycache__' -prune -exec rm -rf {} +
+    /opt/venv/bin/pip freeze > /opt/venv/requirements.txt; /opt/venv/bin/pip uninstall -y pip; find /opt/venv -name '__pycache__' -prune -exec rm -rf {} +; \
+    /opt/venv/bin/python -m compileall -q -j 0 --invalidation-mode unchecked-hash /opt/venv/lib >/dev/null || true      # without this every start compiles 5,700 files
 
 COPY --from=runtime / /rootfs/
 RUN set -eux; \
@@ -32,7 +33,7 @@ RUN set -eux; ! find /rootfs \( -path '*/bin/sh' -o -path '*/bin/bash' -o -path 
 
 FROM scratch
 ARG APP_VERSION=9.20
-ARG REVISION=1
+ARG REVISION=2
 COPY --from=builder /rootfs/ /
 LABEL org.opencontainers.image.title="pgadmin4" \
       org.opencontainers.image.version="${APP_VERSION}" \

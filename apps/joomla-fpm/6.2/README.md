@@ -1,7 +1,7 @@
 # joomla-fpm 6.2
 
 Joomla 6.2 on [php-fpm](../../php-fpm/8.5) (Red Hat's hardened PHP-FPM 8.5; no shell, no package manager; the
-start-up script is PHP). Serves FastCGI on port 9000; the generic [nginx](../../nginx/1.26) image sits in front with
+start-up script is PHP). Serves FastCGI on port 9000; the generic [nginx](../../nginx/1.30) image sits in front with
 [`nginx-site.conf`](nginx-site.conf) and reads the code straight from this image (image volume).
 
 The code is read-only. Everything Joomla writes is in `/var/joomla` (a volume): `configuration.php`, `images/` and
@@ -43,7 +43,7 @@ podman run --rm --pod joomla -v joomla:/var/joomla -e JOOMLA_DB_HOST=127.0.0.1 -
   -e JOOMLA_ADMIN_PASSWORD=change-me-please quay.io/hygorhernane/joomla-fpm:6.2 joomla-install
 podman run -d --pod joomla -v joomla:/var/joomla quay.io/hygorhernane/joomla-fpm:6.2
 podman run -d --pod joomla --mount type=image,source=quay.io/hygorhernane/joomla-fpm:6.2,destination=/app \
-  -v joomla:/var/joomla:ro -v ./nginx-site.conf:/etc/nginx/conf.d/default.conf:ro quay.io/hygorhernane/nginx:1.26
+  -v joomla:/var/joomla:ro -v ./nginx-site.conf:/etc/nginx/conf.d/default.conf:ro quay.io/hygorhernane/nginx:1.30
 ```
 
 The nginx site refuses `configuration.php`, `defines.php`, the libraries, the command line, logs, caches, hidden

@@ -1,6 +1,6 @@
 name: cassandra
 version: "5.0.9"
-revision: 1
+revision: 2
 base: registry.access.redhat.com/ubi9/openjdk-17-runtime:latest   # Cassandra 5.0 supports Java 11 and 17 only
 platforms: [linux/amd64, linux/arm64]
 upstream: https://cassandra.apache.org

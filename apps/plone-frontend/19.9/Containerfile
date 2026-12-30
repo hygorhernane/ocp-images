@@ -4,6 +4,8 @@
 ARG BASE_IMAGE=registry.access.redhat.com/hi/nodejs:24
 ARG BUILDER_IMAGE=registry.access.redhat.com/hi/nodejs:24-builder
 
+FROM ${BASE_IMAGE} AS runtime
+
 FROM ${BUILDER_IMAGE} AS builder
 ARG APP_VERSION=19.9.0
 ARG APP_SHA256
@@ -16,7 +18,8 @@ RUN set -eux; test -n "${APP_SHA256}"; mkdir /src; cd /src; curl -fsSL -o /tmp/v
     echo "${APP_SHA256}  /tmp/volto.tgz" | sha256sum -c -; tar -xzf /tmp/volto.tgz --strip-components=1; \
     test "$(node -p 'require("./packages/volto/package.json").version')" = "$APP_VERSION"; \
     npm install -g --no-audit --no-fund "pnpm@${PNPM_VERSION}"; git init -q .; \
-    pnpm install --frozen-lockfile --filter '@plone/volto...' --store-dir=/tmp/store
+    node -e 'const f="package.json",p=require("./"+f);p.pnpm=p.pnpm||{};p.pnpm.overrides={...p.pnpm.overrides,"body-parser@1":"1.20.9","decode-uri-component@0":"0.5.1","follow-redirects@1":"1.16.2","http-proxy-middleware@2":"2.0.12","qs@6":"6.16.1"};require("fs").writeFileSync(f,JSON.stringify(p,null,2))'; \
+    pnpm install --no-frozen-lockfile --filter '@plone/volto...' --store-dir=/tmp/store
 RUN set -eux; cd /src; pnpm --filter @plone/volto build; test -f packages/volto/build/server.js
 # Only the packages the server loads go into the image: @vercel/nft follows every import, starting at the built server.
 COPY trace.mjs /src/packages/volto/trace.mjs
@@ -24,10 +27,15 @@ COPY start.cjs /rootfs/opt/plone-frontend/start.cjs
 RUN set -eux; mkdir /tmp/nft; cd /tmp/nft; npm install --no-audit --no-fund @vercel/nft@1.11.23 >/dev/null; \
     cd /src/packages/volto; NODE_PATH=/tmp/nft/node_modules node trace.mjs /src /rootfs/opt/plone-frontend; \
     chmod -R a+rX,go-w /rootfs/opt; du -sh /rootfs/opt
+# The runtime without npm: the website doesn't use it, and it carries libraries of its own.
+COPY --from=runtime / /base/
+RUN set -eux; rm -rf /base/usr/lib/node_modules/npm /base/usr/lib/node_modules/corepack /base/usr/bin/npm /base/usr/bin/npx /base/usr/bin/corepack; \
+    p=$(rpm --root /base -qa --qf '%{name}\n' | grep -E '^nodejs[0-9.]*-npm|^npm$' || true); [ -z "$p" ] || rpm --root /base -e --nodeps --noscripts $p; chroot /base /usr/bin/node --version
 
-FROM ${BASE_IMAGE}
+FROM scratch
 ARG APP_VERSION=19.9.0
-ARG REVISION=1
+ARG REVISION=2
+COPY --from=builder /base/ /
 COPY --from=builder /rootfs/ /
 LABEL org.opencontainers.image.title="plone-frontend" \
       org.opencontainers.image.version="${APP_VERSION}" \
@@ -41,7 +49,7 @@ LABEL org.opencontainers.image.title="plone-frontend" \
       io.k8s.display-name="Plone website (Volto ${APP_VERSION})" \
       io.openshift.tags="plone,volto,cms,portal,nodejs" \
       io.openshift.expose-services="3000:http"
-ENV NODE_ENV=production PORT=3000 HOME=/tmp TZ=UTC
+ENV PATH=/usr/local/bin:/usr/bin NODE_ENV=production PORT=3000 HOME=/tmp TZ=UTC
 WORKDIR /opt/plone-frontend/packages/volto
 EXPOSE 3000
 USER 65532

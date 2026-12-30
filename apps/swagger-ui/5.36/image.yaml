@@ -1,7 +1,7 @@
 name: swagger-ui
 version: "5.36.0"
-revision: 1
-base: quay.io/hygorhernane/nginx:1.26
+revision: 2
+base: quay.io/hygorhernane/nginx:1.30
 platforms: [linux/amd64, linux/arm64]
 upstream: https://swagger.io/tools/swagger-ui/
 license: Apache-2.0

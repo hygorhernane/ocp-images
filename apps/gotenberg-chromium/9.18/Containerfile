@@ -8,7 +8,7 @@ FROM registry.access.redhat.com/ubi10/ubi:latest AS build
 ARG APP_VERSION
 ARG TARGETARCH=amd64
 ARG GO_VERSION=1.27.5
-ARG GOTENBERG_COMMIT=4fa85056e9f222ba2bc136ed637384b35abb6efc
+ARG GOTENBERG_COMMIT=400a76d29fd17d1411c52a90a71d0d5334bdc807
 ARG CHROMIUM_VERSION=159.0.8154.112
 ARG LO_VERSION=26.8.4
 ARG EMOJI_COMMIT=e20cbc2bbec1926686be9f9bee7d1d2cfa1fea0e
@@ -54,9 +54,8 @@ RUN set -eu; case "$TARGETARCH" in \
     curl -fsSL -o NotoColorEmoji.ttf "https://raw.githubusercontent.com/googlefonts/noto-emoji/${EMOJI_COMMIT}/2D/fonts/NotoColorEmoji.ttf"; \
     echo "15671215ab769fdc7162a045d56fd7d7e477c51b04e6b3c761d914d8fdd6cc44  NotoColorEmoji.ttf" | sha256sum -c -
 
-FROM ${BASE_IMAGE}
+FROM ${BASE_IMAGE} AS full
 ARG APP_VERSION
-ARG REVISION=1
 COPY --from=build /out/chromium/ /opt/chromium/
 # Chromium's system libraries, all from UBI.
 RUN set -eu; microdnf -y install --nodocs --setopt=install_weak_deps=0 \
@@ -77,6 +76,17 @@ COPY --from=build /src/build/chromium-policies /etc/chromium/policies/managed
 RUN set -eu; rm -f /usr/share/fonts/gotenberg/aliases.conf; fc-cache -f >/dev/null; \
     ln -s /opt/chromium/chrome-headless-shell /usr/bin/chromium; \
     chgrp -R 0 /opt/gotenberg && chmod -R g=u /opt/gotenberg
+# The image without what only installing needs, or nothing here loads: the package manager, curl and the like.
+FROM registry.access.redhat.com/ubi10/ubi:latest AS trim
+COPY --from=full / /rootfs/
+RUN set -eux; rpm --root /rootfs -e --nodeps --noscripts $(rpm --root /rootfs -qa --qf '%{name}\n' | grep -xE 'microdnf|libdnf.*|dnf-data|librepo|libsolv|libmodulemd|librhsm|json-glib|libpeas.*|gobject-introspection|rpm|rpm-libs|rpm-sequoia|libarchive|curl|curl-minimal|libcurl.*|gnupg2|gpgme|libassuan|libksba|npth|libreport-filesystem|popt|lua|lua-libs|lua-posix|libyaml|rootfiles|cups-libs|cups-filesystem|avahi-libs|libusb1|gnutls|libnghttp2|dbus-broker|dbus-common|pam-libs|audit-libs|libcap-ng|libeconf|libsmartcols|findutils|gawk|mpfr|gmp|readline|krb5-libs|libverto|libcom_err|keyutils-libs|libevent'); \
+    rm -rf /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/var/lib/rhsm /rootfs/etc/dnf /rootfs/etc/yum.repos.d /rootfs/root/buildinfo; \
+    ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/rpm' -o -path '*/bin/curl' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION
+ARG REVISION=2
+COPY --from=trim /rootfs/ /
 LABEL org.opencontainers.image.title="gotenberg-chromium" \
       org.opencontainers.image.version="${APP_VERSION}" \
       org.opencontainers.image.description="Gotenberg PDF API, Chromium variant" \
@@ -89,7 +99,7 @@ LABEL org.opencontainers.image.title="gotenberg-chromium" \
       io.k8s.display-name="gotenberg-chromium ${APP_VERSION}" \
       io.openshift.expose-services="3000:http" \
       io.openshift.tags="gotenberg,pdf,chromium"
-ENV HOME=/tmp XDG_DATA_HOME=/tmp/.data XDG_CONFIG_HOME=/tmp/.config XDG_CACHE_HOME=/tmp/.cache \
+ENV PATH=/usr/local/bin:/usr/bin HOME=/tmp XDG_DATA_HOME=/tmp/.data XDG_CONFIG_HOME=/tmp/.config XDG_CACHE_HOME=/tmp/.cache \
     LANG=C.UTF-8 LC_ALL=C.UTF-8 TZ=UTC \
     CHROMIUM_BIN_PATH=/usr/bin/chromium CHROMIUM_HYPHEN_DATA_DIR_PATH=/opt/gotenberg/chromium-hyphen-data \
     OTEL_TRACES_EXPORTER=none OTEL_METRICS_EXPORTER=none OTEL_LOGS_EXPORTER=none

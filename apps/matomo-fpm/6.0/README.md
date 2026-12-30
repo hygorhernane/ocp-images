@@ -2,7 +2,7 @@
 
 [Matomo](https://matomo.org) 6.0 web analytics on [php-fpm](../../php-fpm/8.5) (Red Hat's hardened PHP-FPM 8.5;
 no shell, no package manager; the start-up script is PHP). Serves FastCGI on port 9000; the generic
-[nginx](../../nginx/1.26) image sits in front with [`nginx-site.conf`](nginx-site.conf) and reads the code straight
+[nginx](../../nginx/1.30) image sits in front with [`nginx-site.conf`](nginx-site.conf) and reads the code straight
 from this image (image volume). The download is checked against Matomo's release signature
 ([`keys/matomo-release.asc`](keys/matomo-release.asc)), then pinned by checksum.
 
@@ -41,7 +41,7 @@ podman run -d --pod matomo --name db -e MYSQL_USER=matomo -e MYSQL_PASSWORD=mato
   -e MYSQL_ROOT_PASSWORD=root quay.io/sclorg/mariadb-1011-c10s
 podman run -d --pod matomo -v matomo:/var/matomo quay.io/hygorhernane/matomo-fpm:6.0
 podman run -d --pod matomo --mount type=image,source=quay.io/hygorhernane/matomo-fpm:6.0,destination=/app \
-  -v matomo:/var/matomo:ro -v ./nginx-site.conf:/etc/nginx/conf.d/default.conf:ro quay.io/hygorhernane/nginx:1.26
+  -v matomo:/var/matomo:ro -v ./nginx-site.conf:/etc/nginx/conf.d/default.conf:ro quay.io/hygorhernane/nginx:1.30
 ```
 
 Then open http://localhost:8080 and use `127.0.0.1` as the database server.

@@ -1,7 +1,7 @@
 # moodle-fpm 5.3
 
 Moodle 5.3 code, with its Composer libraries, on [php-fpm 8.4](../../php-fpm/8.4) (hardened PHP-FPM on Red Hat's Hummingbird packages: no shell, no package manager; PHP 8.4 is Moodle's production PHP for 5.3, 8.5 is development only). Serves FastCGI on port 9000; a web server
-(the generic [nginx](../../nginx/1.26) image with `nginx-site.conf` from this folder, or your own) sits in front. Code is read-only; data goes to `/var/moodledata`.
+(the generic [nginx](../../nginx/1.30) image with `nginx-site.conf` from this folder, or your own) sits in front. Code is read-only; data goes to `/var/moodledata`.
 
 ## Configuration
 

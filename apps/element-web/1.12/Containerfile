@@ -1,7 +1,8 @@
 # Element Web, the Matrix chat client: the official release files (SHA-256 checked) served by our nginx image on
 # port 8080. config.json is written at start from ELEMENT_* variables, or mounted (ConfigMap) at
 # /etc/element/config.json, which then wins. Any UID, read-only root.
-ARG BASE_IMAGE=quay.io/hygorhernane/nginx:1.26
+ARG BASE_IMAGE=quay.io/hygorhernane/nginx:1.30
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/nginx:1.30-builder
 
 FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS fetch
 ARG APP_VERSION
@@ -15,25 +16,41 @@ RUN set -eux; test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; ex
     ln -s /tmp/element/config.json element/config.json; \
     chmod -R u=rwX,g=rX,o=rX element
 
-FROM ${BASE_IMAGE}
-ARG APP_VERSION
-ARG REVISION=2
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS builder
 USER 0
-COPY --from=fetch /src/element/ /usr/share/element/
-COPY rootfs/ /
-RUN rm -f /etc/nginx/conf.d/default.conf.disabled; chmod 0755 /usr/local/bin/element-entrypoint
-USER 1001
+COPY --from=runtime / /rootfs/
+# The start script writes the settings, so this image has a small shell. Its packages stay in the package list for scanners.
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      bash coreutils-single sed; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf* /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+COPY --from=fetch /src/element/ /rootfs/usr/share/element/
+COPY rootfs/ /rootfs/
+RUN rm -f /rootfs/etc/nginx/conf.d/default.conf.disabled; chmod 0755 /rootfs/usr/local/bin/element-entrypoint
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
+
+FROM scratch
+ARG APP_VERSION
+ARG REVISION=3
+COPY --from=builder /rootfs/ /
 LABEL org.opencontainers.image.title="element-web" \
       org.opencontainers.image.version="${APP_VERSION}" \
-      org.opencontainers.image.description="Element Web ${APP_VERSION} (Matrix client) on nginx, UBI 10" \
+      org.opencontainers.image.description="Element Web ${APP_VERSION} (Matrix client) on hardened nginx" \
       org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
       org.opencontainers.image.licenses="AGPL-3.0-only OR GPL-3.0-only" \
       org.opencontainers.image.vendor="Hygor Hernane" \
       name="element-web" version="${APP_VERSION}" release="${REVISION}" \
       summary="Element Web ${APP_VERSION}" \
-      description="Element Web ${APP_VERSION}, the Matrix chat client, served by nginx on UBI 10. Any UID, read-only root." \
+      description="Element Web ${APP_VERSION}, the Matrix chat client, served by Red Hat's hardened nginx. Any UID, read-only root." \
       io.k8s.display-name="Element Web ${APP_VERSION}" \
       io.openshift.expose-services="8080:http" \
       io.openshift.tags="element,matrix,chat,static"
+ENV HOME=/tmp TZ=UTC
+EXPOSE 8080
+STOPSIGNAL SIGQUIT
+USER 65532
 ENTRYPOINT ["/usr/local/bin/element-entrypoint"]
 CMD ["nginx", "-e", "/dev/stderr", "-g", "daemon off;"]

@@ -1,19 +1,18 @@
-# Postfix SMTP relay built from source on UBI 10, for apps that need an SMTP server in the cluster. Postfix insists
+# Postfix SMTP relay built from source on Red Hat's minimal hardened base, for apps that need an SMTP server in the cluster. Postfix insists
 # on starting as root; src/postfix-single-uid.c lets it run as one unprivileged user (any UID, mapped to "postfix"
 # with nss_wrapper) and refuses any switch to another user.
-# Listens on 2525. LMDB tables (RHEL 10 has no Berkeley DB). Configure with POSTFIX_* variables (see the entrypoint).
-ARG BASE_IMAGE=registry.access.redhat.com/ubi10/ubi:latest
-FROM ${BASE_IMAGE} AS build
+# Listens on 2525. LMDB tables. Configure with POSTFIX_* variables (see the entrypoint).
+ARG BASE_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/core-runtime:2.43-builder
+# nss_wrapper is not among the hardened packages: the one library comes from its signed UBI 10 package.
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS nss
+RUN microdnf -y install --nodocs nss_wrapper-libs && microdnf clean all
+
+FROM ${BUILDER_IMAGE} AS build
+USER 0
 ARG APP_VERSION
 ARG APP_SHA256
-# UBI has the LMDB library but not its header: take lmdb.h from Red Hat's signed source RPM of the same version.
-RUN dnf -y install --nodocs gcc make m4 findutils diffutils cpio openssl-devel cyrus-sasl-devel pcre2-devel lmdb-libs \
- && cd /tmp && dnf -q --enablerepo='ubi-10-*-baseos-source-rpms' download --source lmdb \
- && rpm -K lmdb-*.src.rpm | grep -q 'digests signatures OK' \
- && rpm2cpio lmdb-*.src.rpm | cpio -idm --quiet '*.tar.gz' \
- && tar xzf openldap-LMDB_*.tar.gz --wildcards --strip-components=3 '*/libraries/liblmdb/lmdb.h' \
- && install -m 0644 lmdb.h /usr/include/lmdb.h && ln -s liblmdb.so.0.0.0 /usr/lib64/liblmdb.so && rm -rf /tmp/* \
- && dnf clean all
+RUN dnf -y install --setopt=install_weak_deps=0 gcc make m4 tar gzip findutils diffutils gawk grep sed openssl-devel cyrus-sasl-devel pcre2-devel lmdb-devel && dnf clean all
 WORKDIR /src
 RUN set -eu; \
     curl -fsSL -o postfix.tar.gz "https://archive.mgm51.com/mirrors/postfix-source/official/postfix-${APP_VERSION}.tar.gz" \
@@ -30,16 +29,23 @@ RUN set -eu; \
 COPY src/postfix-single-uid.c /src/postfix-single-uid.c
 RUN mkdir -p /out/usr/lib64 && gcc -O2 -fPIC -shared -Wall -Werror -o /out/usr/lib64/postfix-single-uid.so /src/postfix-single-uid.c -ldl
 
-FROM ${BASE_IMAGE} AS rootfs
-RUN dnf -y install --installroot /rootfs --releasever 10 --nodocs --setopt=install_weak_deps=0 \
-      glibc-minimal-langpack coreutils-single bash grep sed findutils ca-certificates \
-      openssl-libs cyrus-sasl-lib cyrus-sasl-plain lmdb-libs pcre2 nss_wrapper-libs \
- && dnf --installroot /rootfs clean all \
- && rm -rf /rootfs/var/cache/* /rootfs/var/log/dnf* /rootfs/usr/share/doc /rootfs/usr/share/man
+FROM ${BASE_IMAGE} AS runtime
+
+FROM ${BUILDER_IMAGE} AS rootfs
+USER 0
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install \
+      bash coreutils-single grep sed findutils gawk openssl-libs cyrus-sasl-lib cyrus-sasl-plain lmdb-libs pcre2; \
+    dnf -y --installroot=/rootfs clean all; \
+    rm -rf /rootfs/var/log/dnf* /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+COPY --from=nss /usr/lib64/libnss_wrapper.so* /rootfs/usr/lib64/
+COPY --from=nss /usr/share/licenses/nss_wrapper-libs/ /rootfs/usr/share/licenses/nss_wrapper-libs/
+RUN ! find /rootfs \( -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/yum' \) | grep -q .
 
 FROM scratch
 ARG APP_VERSION
-ARG REVISION=2
+ARG REVISION=3
 COPY --from=rootfs /rootfs/ /
 COPY --from=build /out/ /
 COPY rootfs/ /
@@ -61,11 +67,11 @@ LABEL org.opencontainers.image.title="postfix" \
       org.opencontainers.image.vendor="Hygor Hernane" \
       name="postfix" version="${APP_VERSION}" release="${REVISION}" \
       summary="Postfix SMTP relay, non-root" \
-      description="Postfix ${APP_VERSION} built from Wietse Venema's signed source on UBI 10. Any UID, port 2525." \
+      description="Postfix ${APP_VERSION} built from Wietse Venema's signed source on Red Hat's minimal hardened base. Any UID, port 2525." \
       io.k8s.display-name="postfix ${APP_VERSION}" \
       io.openshift.expose-services="2525:smtp" \
       io.openshift.tags="postfix,smtp,mail"
-ENV HOME=/tmp
+ENV PATH=/usr/local/bin:/usr/bin:/usr/sbin HOME=/tmp TZ=UTC
 USER 1001
 VOLUME /var/spool/postfix
 EXPOSE 2525

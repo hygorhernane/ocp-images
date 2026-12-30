@@ -1,0 +1,46 @@
+# prometheus-nats-exporter 0.20.3: turns the numbers of a NATS server into Prometheus metrics.
+# Built from the project's source with a current Go; Go's checksum database checks every module.
+# On Red Hat's empty hardened base (hi/static): no shell, no package manager. Any UID, read-only root, keeps nothing.
+ARG BASE_IMAGE=registry.access.redhat.com/hi/static:latest
+FROM registry.access.redhat.com/ubi10/ubi-minimal:latest AS build
+ARG TARGETARCH=amd64
+ARG GO_VERSION=1.27.5
+ARG APP_VERSION=0.20.3
+ARG APP_COMMIT=efe75c93605a379af2abcb6f4490e95bce46c0b4
+ARG APP_SHA256=07933e783cb2d19b33f6f1fdcb9d1d69c9f26b4dae2fc572afd50009baef6fe5
+RUN microdnf -y install --nodocs tar gzip && microdnf clean all
+RUN set -eu; case "$TARGETARCH" in \
+      amd64) sum=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;; \
+      arm64) sum=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; esac; \
+    curl -fsSL -o /tmp/go.tgz "https://go.dev/dl/go${GO_VERSION}.linux-${TARGETARCH}.tar.gz"; \
+    echo "$sum  /tmp/go.tgz" | sha256sum -c -; tar -C /usr/local -xzf /tmp/go.tgz; rm /tmp/go.tgz
+ENV PATH=/usr/local/go/bin:/usr/bin GOTOOLCHAIN=local CGO_ENABLED=0
+RUN set -eux; mkdir -p /src /rootfs/usr/local/bin /rootfs/usr/share/licenses/nats-exporter; cd /src; \
+    curl -fsSL -o /tmp/app.tgz "https://github.com/nats-io/prometheus-nats-exporter/archive/${APP_COMMIT}.tar.gz"; \
+    echo "${APP_SHA256}  /tmp/app.tgz" | sha256sum -c -; tar -xzf /tmp/app.tgz --strip-components=1; \
+    go get github.com/nats-io/nats-server/v2@v2.15.4; go mod tidy; \
+    go build -trimpath -ldflags="-s -w -X main.version=${APP_VERSION} -X main.commit=${APP_COMMIT}" -o /rootfs/usr/local/bin/prometheus-nats-exporter .; \
+    cp LICENSE /rootfs/usr/share/licenses/nats-exporter/
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=0.20.3
+ARG REVISION=1
+COPY --from=build /rootfs/ /
+LABEL org.opencontainers.image.title="nats-exporter" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Prometheus exporter for NATS ${APP_VERSION}, non-root" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="nats-exporter" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Prometheus exporter for NATS ${APP_VERSION}" \
+      description="The prometheus-nats-exporter program, built from source, on Red Hat Hardened Images. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="NATS exporter ${APP_VERSION}" \
+      io.openshift.tags="nats,prometheus,exporter" \
+      io.openshift.expose-services="7777:metrics"
+ENV HOME=/tmp TZ=UTC
+EXPOSE 7777
+USER 65532
+ENTRYPOINT ["/usr/local/bin/prometheus-nats-exporter"]
+CMD ["-varz", "http://127.0.0.1:8222"]
