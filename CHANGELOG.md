@@ -75,7 +75,7 @@ root filesystem, locally with Podman and on OpenShift 5.0 under the default `res
 | firefly-iii-fpm | 6.7.25 | 1 | php-fpm 8.5 | Firefly III, personal finance manager |
 | forgejo | 17.0.5 | 1 | Red Hat Hardened Images `hi/git` | Forgejo, self-hosted Git service |
 | freshrss-fpm | 1.31.1 | 1 | php-fpm 8.5 | FreshRSS, RSS and Atom reader |
-| ghost | 6.85.2 | 1 | Red Hat Hardened Images `hi/nodejs` 24 | Ghost, blog and newsletters |
+| ghost | 6.85.2 | 2 | Red Hat Hardened Images `hi/nodejs` 24 | Ghost, blog and newsletters |
 | gotify | 3.2.0 | 1 | Red Hat Hardened Images `hi/core-runtime` 2.43 | Gotify, push notification server with apps and a web page |
 | kafka-ui | 1.5.1 | 1 | Red Hat Hardened Images `hi/openjdk` 25 | Kafbat UI, web page for Apache Kafka clusters |
 | kanboard-fpm | 1.2.60 | 1 | php-fpm 8.5 | Kanboard, Kanban project management |
@@ -219,6 +219,8 @@ root filesystem, locally with Podman and on OpenShift 5.0 under the default `res
 
 ## 2026-12-30
 
+- `ghost` 6.85.2-2: the browser scripts for sign-up, search and comments are part of the image instead of coming from the public CDN jsDelivr. `LOCAL_SCRIPTS=false`
+  turns that off.
 - **28 images moved from UBI to Red Hat Hardened Images, and 8 trimmed.** The numbers are the holes that Grype reports for the image before and
   after; what is left has no correction yet, unless it says so.
   - Red Hat's own hardened image of the app: `nats` (206 to 0), `valkey` (206 to 3), `memcached` (364 to 1), `nginx` (239 to 0), `haproxy` (242 to 4).

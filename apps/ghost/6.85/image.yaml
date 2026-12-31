@@ -1,6 +1,6 @@
 name: ghost
 version: "6.85.2"
-revision: 1
+revision: 2
 base: registry.access.redhat.com/hi/nodejs:24   # builder: 24-builder
 platforms: [linux/amd64, linux/arm64]
 upstream: https://ghost.org

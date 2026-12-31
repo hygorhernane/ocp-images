@@ -1,0 +1,7 @@
+# Browser scripts of Ghost: npm package @tryghost/<name>, version, name in Ghost's settings, integrity
+portal 2.72.71 portal sha512-oJFZrbLusDv50PChT90F8LCLqmzql4U0ctxATIFUd0u8qlDE7VrwwTiDMZfq8UEotJCIPkt+njlSG9xxPpoQxw==
+sodo-search 1.9.13 sodoSearch sha512-ThT/64Gq40jQBKRIbgE1p/zRuWDPM7H6hg9PdJ3m2L/044GYHWiFWv+UllQ1QwSDuuKV9RcYq78GEKvKPq6Tnw==
+announcement-bar 1.1.682 announcementBar sha512-BA9hiBLHiap5mYwEiuc2UVATVUxuYkLDgz1vkvTDpup0EnH9t1bJc/XaS8rZwy86k8umwIXrQtuOx38h57C0dA==
+comments-ui 1.6.466 comments sha512-h6UMQwgOzvcdPG4cB8Ci7F03aXR+uPX8cPFCGXNAUoxgKUCSckd5qatmsnXOC52Z0dOA2Gs1GgzOJ7W8j+MOWw==
+admin-toolbar 0.1.666 adminToolbar sha512-rjL3+Qunlv0z0eXG3RyKfNwyZ3xPAbgYpzlJYOp1sIt6bCPyLsRVuJhgSL+bysY3klGdpjqabOSHehWHNPUDbg==
+signup-form 0.4.14 signupForm sha512-p9hrkPfzP8o0FhwOPCJMkEKV1oGRRRteenthsJgwu6Ay9v+P9VHYEPc6/0LSfTk/RXi524HDzZtDRIPpZlFO5w==
