@@ -12,13 +12,15 @@ ARG PY_RELEASE
 ARG APP_VERSION=4.7.8
 ARG APP_SHA256=fd9f80df56e7612cac03709eb6ca53db2af6e0c8edd63a85be27f9e1b7bb6f03
 ARG GRANIAN_VERSION=2.8.10
+# Not in NetBox's own list: sign-in with a directory (LDAP); data sources from Git; data sources and uploaded files in a bucket (S3).
+ARG OPTIONAL="django-auth-ldap==5.4.0 dulwich==1.2.22 boto3==1.45.11"
 USER 0
 RUN dnf -y install --setopt=install_weak_deps=0 gcc gcc-c++ tar gzip "python${PY_RELEASE}-devel-$(rpm -q --qf %{version} python${PY_RELEASE})" libpq-devel openldap-devel cyrus-sasl-devel libffi-devel && dnf clean all
 COPY rootfs/etc/netbox/ /etc/netbox/
 RUN set -eux; python${PY_RELEASE} -m venv /opt/venv; /opt/venv/bin/pip install --no-cache-dir --upgrade pip; \
     curl -fsSL -o /tmp/n.tgz "https://github.com/netbox-community/netbox/archive/refs/tags/v${APP_VERSION}.tar.gz"; echo "$APP_SHA256  /tmp/n.tgz" | sha256sum -c -; \
     mkdir /opt/netbox; tar -xzf /tmp/n.tgz -C /opt/netbox --strip-components=1; cd /opt/netbox; \
-    /opt/venv/bin/pip install --no-cache-dir -r requirements.txt "granian==${GRANIAN_VERSION}" django-auth-ldap; \
+    /opt/venv/bin/pip install --no-cache-dir -r requirements.txt "granian==${GRANIAN_VERSION}" ${OPTIONAL}; \
     rm -rf .claude .github .tx contrib scripts requirements_testing.txt base_requirements.txt upgrade.sh; ln -s /etc/netbox/configuration.py netbox/netbox/configuration.py; \
     SECRET_KEY=build-only-build-only-build-only-build-only-build-only /opt/venv/bin/python netbox/manage.py collectstatic --no-input; \
     rm -rf netbox/media netbox/reports netbox/scripts docs mkdocs.yml; find . -name __pycache__ -prune -exec rm -rf {} +; chmod -R a+rX,go-w /opt/netbox; \
@@ -38,7 +40,7 @@ RUN set -eux; ! find /rootfs \( -path '*/bin/sh' -o -path '*/bin/bash' -o -path 
 
 FROM scratch
 ARG APP_VERSION=4.7.8
-ARG REVISION=1
+ARG REVISION=2
 COPY --from=builder /rootfs/ /
 LABEL org.opencontainers.image.title="netbox" \
       org.opencontainers.image.version="${APP_VERSION}" \

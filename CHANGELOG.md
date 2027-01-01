@@ -87,7 +87,7 @@ root filesystem, locally with Podman and on OpenShift 5.0 under the default `res
 | mlflow | 3.19.0 | 3 | Red Hat Hardened Images `hi/python` 3.13 | MLflow, experiments, models and traces for machine learning and AI |
 | mysqld-exporter | 0.21.0 | 2 | Red Hat Hardened Images `hi/static` | mysqld_exporter, Prometheus metrics of MySQL and MariaDB |
 | nessie | 0.110.2 | 1 | Red Hat Hardened Images `hi/openjdk` 21 | Nessie, Iceberg catalog with Git-like branches |
-| netbox | 4.7.8 | 1 | Red Hat Hardened Images `hi/python` 3.13 | NetBox, inventory of networks, addresses and racks |
+| netbox | 4.7.8 | 2 | Red Hat Hardened Images `hi/python` 3.13 | NetBox, inventory of networks, addresses and racks |
 | nginx-exporter | 1.5.5 | 1 | Red Hat Hardened Images `hi/static` | NGINX Prometheus Exporter, Prometheus metrics of NGINX |
 | node-red | 5.0.12 | 1 | Red Hat Hardened Images `hi/nodejs` 24 | Node-RED, flows that connect devices, APIs and services |
 | ntfy | 2.40.0 | 1 | Red Hat Hardened Images `hi/static` | ntfy, push notifications to phones and desktops over HTTP |
@@ -216,6 +216,10 @@ root filesystem, locally with Podman and on OpenShift 5.0 under the default `res
 | locust | 2.49.0 | 1 | Red Hat Hardened Images `hi/python` 3.13 | Locust, tests how many people a website can take, with scripts in Python |
 | verdaccio | 7.2.1 | 1 | Red Hat Hardened Images `hi/nodejs` 24 | Verdaccio, private store for JavaScript packages, with copies of the public ones |
 | renovate | 45.59.1 | 1 | Red Hat Hardened Images `hi/nodejs` 24 | Renovate, opens merge requests when software has new versions |
+
+## 2026-12-31
+
+- `netbox` 4.7.8-2: libraries for data sources from Git and for files in a bucket (dulwich, boto3); django-auth-ldap has a fixed version.
 
 ## 2026-12-30
 
