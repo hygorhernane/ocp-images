@@ -1,0 +1,4 @@
+# What the pages would load from other companies' servers. nginx serves these copies from /external/<folder>/.
+# folder | address | SHA-512 (hex) | files to keep (inside the package's own folder). Licences: Apache-2.0 (MathJax; build/external.sh changes three addresses in it), OFL-1.1 (Open Sans).
+mathjax-3.2.2 | https://registry.npmjs.org/mathjax/-/mathjax-3.2.2.tgz | 06df9249553c7811b6ef30a155ec0e89c62ced7b1db78d2a9b8f94a47c97ee4d3f3bd36588f73ec7bee4d7f144b0fb2328f64626fb5164cd6f3be81e5b43a11b | LICENSE es5/tex-mml-chtml.js es5/core.js es5/loader.js es5/startup.js es5/input es5/output es5/a11y es5/sre es5/ui es5/adaptors
+open-sans-6.0.2 | https://registry.npmjs.org/@fontsource/open-sans/-/open-sans-6.0.2.tgz | 53861868403129535c526a221e481e5f5c941d7c960a87421fbb8d473bc3314fd7e7af4573a1714e85d9e829ce0c841c5ea34ab7bb2279540fe5ec8e917871ab | LICENSE 300.css 300-italic.css 400.css 400-italic.css 600.css 600-italic.css 700.css 700-italic.css files

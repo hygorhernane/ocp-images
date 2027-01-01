@@ -1,0 +1,10 @@
+name: openedx-mfe
+version: "verawood.2"
+revision: 1
+base: quay.io/hygorhernane/nginx:1.30
+platforms: [linux/amd64, linux/arm64]
+upstream: https://github.com/openedx
+license: AGPL-3.0-only
+commit: pages.txt lists the commit of each page set; site/package-lock.json has the checksum of every package
+external: external.txt   # MathJax and Open Sans, with SHA-512
+translations: 84b67f3ed676f9459684b5f043d74c13ff2b3222   # openedx/openedx-translations

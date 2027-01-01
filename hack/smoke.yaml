@@ -2035,3 +2035,45 @@ php: &php
 php-fpm:
   files: *phpfile
   steps: [{say: 'extensions, picture, archive and money format', exec: [php, /t.php], want: all fine, wait: 20}, {exec: [php-fpm, -t, --fpm-config, /etc/php-fpm.conf], want: 'test is successful'}]
+# The quick part: the image starts, serves its files, knows its settings and reaches its databases. The whole site is tested with its chart.
+openedx:
+  port: 8000
+  start: 90
+  needs: [mariadb, valkey]
+  volumes: [data:/var/lib/openedx]
+  env: {OPENEDX_LMS_URL: 'https://learn.example.org', OPENEDX_STUDIO_URL: 'https://studio.learn.example.org', OPENEDX_APPS_URL: 'https://apps.learn.example.org', OPENEDX_SECRET_KEY: lab-lab-lab-lab-lab-lab-lab-lab-lab-lab-lab-lab-lab-lab,
+    OPENEDX_CONTACT_EMAIL: lab@example.org, OPENEDX_INTERNAL_HOSTS: '127.0.0.1,localhost', OPENEDX_DB_HOST: 127.0.0.1, OPENEDX_DB_NAME: app, OPENEDX_DB_USER: app, OPENEDX_DB_PASSWORD: secret, OPENEDX_MONGODB_HOST: 127.0.0.1, OPENEDX_REDIS_HOST: 127.0.0.1,
+    OPENEDX_MEILISEARCH_URL: 'http://127.0.0.1:7700', OPENEDX_MEILISEARCH_KEY: lab, OPENEDX_METRICS: 'true',
+    OPENEDX_JWT_PRIVATE_KEY_FILE: /var/lib/openedx/private/jwt.pem}
+  before:   # a key only for this test, then a small part of the tables
+  - {entry: python, args: [-c, 'import pathlib as p; from cryptography.hazmat.primitives.asymmetric import rsa; from cryptography.hazmat.primitives import serialization as s; f = p.Path("/var/lib/openedx/private/jwt.pem"); f.parent.mkdir(parents=True, exist_ok=True); f.write_bytes(rsa.generate_private_key(65537, 2048).private_bytes(s.Encoding.PEM, s.PrivateFormat.TraditionalOpenSSL, s.NoEncryption()))']}
+  - {args: [manage, lms, migrate, sites]}
+  - {args: [manage, lms, migrate, waffle]}
+  steps:
+  - {say: a style file of the LMS, path: /static/css/lms-main-v1.css, want: 'font-family'}
+  - {say: a style file of Studio, path: /static/studio/css/studio-main-v1.css, want: 'font-family'}
+  - {say: the program for formulas, path: /static/external/mathjax-2.7.5/MathJax.js, want: 'MathJax'}
+  - {say: its font, path: /static/external/mathjax-2.7.5/fonts/HTML-CSS/TeX/woff/MathJax_Main-Regular.woff, want: 'wOFF'}
+  - {say: the site's own font, path: /static/external/open-sans-6.0.2/open-sans.css, want: 'Open Sans'}
+  - {say: browsers may load from this site only, exec: [openedx, manage, lms, shell, -c, 'from django.conf import settings; print(settings.CSP_STATIC_ENFORCE)'], want: "default-src 'self' https://learn\\.example\\.org https://studio\\.learn\\.example\\.org https://apps\\.learn\\.example\\.org data: blob: 'unsafe-inline' 'unsafe-eval'\\n"}
+  - {say: the settings of the LMS, exec: [openedx, manage, lms, check], want: 'System check identified'}
+  - {say: the settings of Studio, exec: [openedx, manage, cms, check], want: 'System check identified'}
+  - {say: the database, exec: [openedx, manage, lms, showmigrations, sites], want: '\[X\] 0001_initial'}
+  - {say: libraries, exec: [python, -c, 'import xmlsec, lxml.etree, scipy, shapely, PIL, MySQLdb; print("all fine")'], want: all fine}
+  - restart: true
+  - {say: still there, path: /static/css/lms-main-v1.css, want: 'font-family'}
+openedx-mfe:
+  port: 8080
+  steps:
+  - {path: /healthz, want: ok}
+  - {say: the sign-in page, path: /authn/login, want: '<script'}
+  - {say: a course page, path: '/learning/course/course-v1:Demo+OPEN101+2026/home', want: '<script'}
+  - {say: the course editor, path: /authoring/home, want: '<script', save: {js: '(/authoring/[^"]+\.js)'}}
+  - {say: a program of the editor, path: '${js}', want: 'function'}
+  - {say: the shared site, path: /instructor-dashboard/, want: '<script'}
+  - {say: the program for formulas, path: /external/mathjax-3.2.2/es5/tex-mml-chtml.js, want: 'MathJax'}
+  - {say: the program for PDF files, path: /ora-grading/pdf.worker.min.js, want: 'pdf'}
+  - {say: nothing else in that folder, path: /external/no-such-file.js, status: 404}
+  - {say: browsers may load from this site only, path: /learning/, want: "Content-Security-Policy: default-src 'self' [^;]*'unsafe-eval' ; frame-ancestors 'self'"}
+  - {say: the old address of the editor, path: /course-authoring/home, status: 301}
+  - {say: only searches get through to the search engine, path: /meilisearch/indexes, status: 404}

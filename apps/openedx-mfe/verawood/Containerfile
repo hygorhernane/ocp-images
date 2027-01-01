@@ -1,0 +1,69 @@
+# The newer pages of Open edX (its "micro-frontends"), as static files on our hardened nginx: 12 page sets built from
+# their own repositories, each at the commit of the release (pages.txt), and one shared site with the instructor
+# dashboard and the notifications. No address is built in: the pages read their settings from the LMS at run time.
+ARG BASE_IMAGE=quay.io/hygorhernane/nginx:1.30
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/nodejs:24-builder
+
+FROM ${BUILDER_IMAGE} AS tools
+USER 0
+# The last lines are for image tools that have no ready-made program for every processor.
+RUN dnf -y --setopt=install_weak_deps=0 install git-core make gettext tar gzip gawk sed findutils gcc gcc-c++ python3 && dnf clean all
+ARG TRANSLATIONS_COMMIT=84b67f3ed676f9459684b5f043d74c13ff2b3222
+ENV TRANSLATIONS_COMMIT=${TRANSLATIONS_COMMIT} NODE_OPTIONS=--max-old-space-size=6144 npm_config_cache=/tmp/npm npm_config_update_notifier=false npm_config_fetch_retries=5 BROWSERSLIST_IGNORE_OLD_DATA=1 HOME=/tmp
+# Downloads translations by commit. Some page sets bring an older one that only knows branches, so all use this one.
+RUN npm install -g --no-audit --no-fund --prefix /opt/atlas @edx/openedx-atlas@0.7.2 && /opt/atlas/bin/atlas --version
+
+FROM tools AS pages
+COPY pages.txt build/page.sh build/external.sh /build/
+# Three groups, so that a problem in one doesn't repeat the others. In each group four are built side by side.
+RUN printf '%s\n' authoring learning authn profile | xargs -P 4 -n 1 /build/page.sh && rm -rf /tmp/npm
+RUN printf '%s\n' account admin-console catalog communications | xargs -P 4 -n 1 /build/page.sh && rm -rf /tmp/npm
+RUN printf '%s\n' discussions gradebook learner-dashboard ora-grading | xargs -P 4 -n 1 /build/page.sh && rm -rf /tmp/npm
+
+FROM tools AS site
+WORKDIR /src/site
+COPY site/package.json site/package-lock.json ./
+RUN npm clean-install --no-audit --no-fund --loglevel=error
+COPY site/ ./
+COPY build/external.sh /build/
+RUN set -eux; /build/external.sh link; export PATH=/opt/atlas/bin:$PWD/node_modules/.bin:$PATH; \
+    npm run translations -- --atlas-options="--repository=openedx/openedx-translations --revision=${TRANSLATIONS_COMMIT}"; \
+    NODE_ENV=production npm run build; rm -f dist/report.html; test -s dist/index.html; \
+    cp node_modules/@openedx/frontend-base/LICENSE dist/LICENSE.txt
+
+# Formulas, fonts and the logo in the footer: normally they come from other companies' servers, here from this image (external.txt).
+FROM tools AS external
+COPY external.txt build/external.sh /build/
+RUN set -eux; /build/external.sh fetch /build/external.txt /external; \
+    curl -fsSL --retry 5 -o /external/openedx-logo-tag.png https://raw.githubusercontent.com/openedx/openedx-platform/release/verawood.2/lms/static/images/openedx-logo-tag.png; \
+    echo "80c4e086646c8db83010f21345bb27544fbb570990dba80bc9cf894f887be879  /external/openedx-logo-tag.png" | sha256sum -c -
+
+FROM tools AS files
+COPY build/external.sh /build/
+COPY --from=pages /out/ /rootfs/usr/share/openedx-mfe/
+COPY --from=site /src/site/dist/ /rootfs/usr/share/openedx-mfe/site/
+COPY --from=external /external/ /rootfs/usr/share/openedx-mfe/external/
+COPY rootfs/ /rootfs/
+RUN set -eux; cd /rootfs/usr/share/openedx-mfe; find . -name '*.map' -delete; chmod -R u=rwX,g=rX,o=rX /rootfs; \
+    # Every page set must be there, and none may ask another company's server for its scripts and fonts.
+    test "$(ls | wc -l)" = 14; for d in *; do [ $d = external ] || test -s "$d/index.html"; done; test -s ora-grading/pdf.worker.min.js; test -s external/mathjax-3.2.2/es5/tex-mml-chtml.js; \
+    /build/external.sh check .; du -sh .
+
+FROM ${BASE_IMAGE}
+ARG APP_VERSION=verawood.2
+ARG REVISION=1
+COPY --from=files /rootfs/ /
+LABEL org.opencontainers.image.title="openedx-mfe" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="The newer pages of Open edX ${APP_VERSION} on hardened nginx" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="openedx-mfe" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Open edX ${APP_VERSION}, the newer student and teacher pages" \
+      description="Open edX ${APP_VERSION}: learning, learner dashboard, sign-in, account, profile, catalog, discussions, course authoring, gradebook, communications, assessment grading, administration, instructor dashboard and notifications. Static files on Red Hat's hardened nginx, no shell, any UID, read-only root." \
+      io.k8s.display-name="Open edX pages ${APP_VERSION}" \
+      io.openshift.tags="openedx,lms,courses,static" \
+      io.openshift.expose-services="8080:http"
+EXPOSE 8080
+USER 65532

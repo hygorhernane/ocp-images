@@ -1,0 +1,118 @@
+# openedx: the Open edX platform (LMS, Studio, their background workers and jobs) on Red Hat's hardened Python 3.12 (Red
+# Hat Hardened Images). Built from the release's source archive (SHA-256 checked) with its own lock files; translations
+# are pinned by commit. Settings from environment variables and mounted files (rootfs/opt/openedx/platform/openedx_ocp).
+# No shell, no package manager; runs as any UID with a read-only root.
+ARG PY_RELEASE=3.12
+ARG BASE_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/python:${PY_RELEASE}-builder
+
+FROM ${BASE_IMAGE} AS runtime
+
+# --- source and Python packages ---
+FROM ${BUILDER_IMAGE} AS python
+ARG PY_RELEASE
+ARG APP_VERSION=verawood.2
+ARG APP_SHA256
+USER 0
+RUN set -eux; dnf -y install --setopt=install_weak_deps=0 gcc gcc-c++ make pkgconf-pkg-config tar gzip findutils git-core gettext \
+      "python${PY_RELEASE}-devel-$(rpm -q --qf %{version} python${PY_RELEASE})" mariadb-connector-c-devel; \
+    # The newest Node.js package can be ahead of its npm package for a few days; --no-best takes the pair that fits.
+    dnf -y install --setopt=install_weak_deps=0 --no-best nodejs24 nodejs24-npm; dnf clean all; node --version; npm --version
+WORKDIR /opt/openedx/platform
+RUN set -eux; test -n "${APP_SHA256}" || { echo "APP_SHA256 is required" >&2; exit 1; }; \
+    curl -fsSLo /tmp/platform.tgz "https://github.com/openedx/openedx-platform/archive/refs/tags/release/${APP_VERSION}.tar.gz"; \
+    echo "${APP_SHA256}  /tmp/platform.tgz" | sha256sum -c -; \
+    tar -xzf /tmp/platform.tgz --strip-components=1; rm /tmp/platform.tgz; \
+    rm -rf docs common/test .github
+# The stylesheet compiler is needed for the build only, so it has its own environment. First, because it takes minutes and never changes.
+RUN set -eux; python${PY_RELEASE} -m venv /opt/assets-venv; printf 'setuptools==80.9.0\nwheel==0.43.0\n' > /tmp/build-constraints.txt; \
+    PIP_BUILD_CONSTRAINT=/tmp/build-constraints.txt CFLAGS="-O1" CXXFLAGS="-O1 -fkeep-inline-functions -std=gnu++14 -Wno-error" /opt/assets-venv/bin/pip install --no-cache-dir 'setuptools==80.9.0' libsass==0.10.0 click==8.3.3; \
+    /opt/assets-venv/bin/python -c "import _sass"
+COPY security.txt /tmp/security.txt
+# setuptools 81 dropped pkg_resources, which some of the packages still need while they are built.
+RUN set -eux; python${PY_RELEASE} -m venv /opt/openedx/venv; . /opt/openedx/venv/bin/activate; \
+    export PIP_BUILD_CONSTRAINT=/tmp/build-constraints.txt PIP_NO_CACHE_DIR=1; \
+    pip install --upgrade pip; pip install -r /tmp/build-constraints.txt; \
+    pip install -r requirements/edx/base.txt; \
+    pip install -r /tmp/security.txt; \
+    pip install --no-deps -e .; \
+    pip check; python -c "import lxml.etree, xmlsec, onelogin.saml2.auth"
+
+# --- translations and static files ---
+FROM python AS assets
+ARG TRANSLATIONS_COMMIT=84b67f3ed676f9459684b5f043d74c13ff2b3222
+ENV PATH=/opt/openedx/venv/bin:/usr/local/bin:/usr/bin NO_PYTHON_UNINSTALL=1 STATIC_ROOT_LMS=/opt/openedx/static STATIC_ROOT_CMS=/opt/openedx/static/studio \
+    NODE_ENV=production COMPREHENSIVE_THEME_DIRS=/opt/openedx/themes
+RUN NODE_ENV=development npm clean-install --no-audit --no-fund
+# Scripts, styles and fonts that would come from other companies' servers: into the image (external.txt), and the addresses changed.
+COPY external.txt build/external.py /tmp/external/
+RUN set -eux; python /tmp/external/external.py fetch /tmp/external/external.txt common/static/external; \
+    python /tmp/external/external.py link . "$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')" node_modules/@edx/edx-bootstrap/sass/_fonts.scss node_modules/@edx/paragon
+COPY build/lms_build.py lms/envs/ocp_build.py
+COPY build/cms_build.py cms/envs/ocp_build.py
+RUN set -eux; mkdir -p /opt/openedx/themes; make clean_translations; pull="--repository=openedx/openedx-translations --revision=${TRANSLATIONS_COMMIT}"; \
+    lms="python manage.py lms --settings=ocp_build"; cms="python manage.py cms --settings=ocp_build"; \
+    $lms pull_plugin_translations $pull; $lms pull_xblock_translations $pull; \
+    atlas pull $pull translations/edx-platform/conf/locale:conf/locale translations/studio-frontend/src/i18n/messages:conf/plugins-locale/studio-frontend; \
+    $lms compile_xblock_translations; $cms compile_xblock_translations; $lms compile_plugin_translations; \
+    $lms compilemessages -v0; $lms compilejsi18n; $cms compilejsi18n
+RUN set -eux; npm run postinstall; PATH=/opt/assets-venv/bin:$PATH npm run compile-sass -- --skip-themes; npm run webpack
+# Out: Java applets (no browser has run them for years), a Java compiler for scripts, a style checker.
+RUN set -eux; rm -rf xmodule/tests/data node_modules/@edx/stylelint-config-edx; find . "$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')" \( -path '*/applets/*.jar' -o -path '*/require/resources/*.jar' \) -delete; python manage.py lms --settings=ocp_build collectstatic --noinput -v0; python manage.py cms --settings=ocp_build collectstatic --noinput -v0; \
+    python /tmp/external/external.py check /opt/openedx "$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"; \
+    test -s /opt/openedx/static/external/mathjax-2.7.5/MathJax.js; test -s /opt/openedx/static/webpack-stats.json; test -s /opt/openedx/static/studio/webpack-stats.json; \
+    rm -rf node_modules test_root lms/envs/ocp_build.py cms/envs/ocp_build.py; \
+    find . /opt/openedx/venv -name __pycache__ -prune -exec rm -rf {} +; \
+    du -sh /opt/openedx/*
+
+# --- the image's root file system ---
+FROM ${BUILDER_IMAGE} AS rootfs
+ARG PY_RELEASE
+USER 0
+COPY --from=runtime / /rootfs/
+RUN set -eux; \
+    dnf -y --installroot=/rootfs --use-host-config --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install mariadb-connector-c libstdc++; \
+    dnf -y --installroot=/rootfs clean all; \
+    for p in bash coreutils coreutils-single coreutils-common grep sed findutils gnulib-l10n; do \
+      ! rpm --root /rootfs -q "$p" >/dev/null 2>&1 || rpm --root /rootfs -e --nodeps --noscripts "$p"; \
+    done; \
+    rm -rf /rootfs/var/log/dnf5.log /rootfs/var/cache/* /rootfs/var/lib/dnf /rootfs/etc/dnf /rootfs/run/dnf
+COPY --from=assets /opt/openedx/ /rootfs/opt/openedx/
+COPY build/dedupe.py /tmp/dedupe.py
+RUN set -eux; cd /rootfs/opt/openedx; \
+    # Not needed to run: pip, build tools, the packages' own tests, and the sources of the scripts and styles (the built ones are in static/).
+    chroot /rootfs /opt/openedx/venv/bin/python -m pip uninstall -y pip wheel >/dev/null; \
+    rm -rf /rootfs/usr/local/bin/pip* /rootfs/usr/local/lib/python${PY_RELEASE}/site-packages/pip /rootfs/usr/local/lib/python${PY_RELEASE}/site-packages/pip-*; \
+    rm -rf platform/package-lock.json platform/webpack-config platform/requirements platform/scripts; \
+    python${PY_RELEASE} /tmp/dedupe.py static; \
+    install -d -m 0775 -g 0 /rootfs/var/lib/openedx /rootfs/var/lib/openedx/media /rootfs/var/lib/openedx/private
+COPY rootfs/ /rootfs/
+RUN set -eux; printf '#!/opt/openedx/venv/bin/python\nfrom openedx_ocp.run import main\nmain()\n' > /rootfs/opt/openedx/venv/bin/openedx; chmod 0755 /rootfs/opt/openedx/venv/bin/openedx; \
+    python${PY_RELEASE} -m compileall -q -j 8 -s /rootfs -p / --invalidation-mode unchecked-hash /rootfs/opt/openedx/venv/lib /rootfs/opt/openedx/platform >/dev/null || true; \
+    test -f /rootfs/opt/openedx/platform/openedx_ocp/__pycache__/run.cpython-312.pyc; \
+    chroot /rootfs /opt/openedx/venv/bin/python -c "import MySQLdb, lxml.etree, xmlsec, onelogin.saml2.auth, granian, celery, scipy, shapely, django; print(django.__version__)"; \
+    ! find /rootfs \( -path '*/bin/sh' -o -path '*/bin/bash' -o -path '*/bin/dnf*' -o -path '*/bin/microdnf' -o -path '*/bin/pip*' \) | grep .
+
+FROM scratch
+ARG APP_VERSION=verawood.2
+ARG REVISION=1
+COPY --from=rootfs /rootfs/ /
+LABEL org.opencontainers.image.title="openedx" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.description="Open edX platform ${APP_VERSION} (LMS and Studio) on Red Hat's hardened Python 3.12" \
+      org.opencontainers.image.source="https://github.com/hygorhernane/ocp-images" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.vendor="Hygor Hernane" \
+      name="openedx" version="${APP_VERSION}" release="${REVISION}" \
+      summary="Open edX ${APP_VERSION}, online courses: LMS, Studio and their workers" \
+      description="Open edX ${APP_VERSION} on Red Hat Hardened Images Python 3.12. One image for the LMS, Studio, the workers and the setup job. No shell, no package manager, runs as any UID." \
+      io.k8s.display-name="Open edX ${APP_VERSION}" \
+      io.openshift.tags="openedx,lms,courses,education" \
+      io.openshift.expose-services="8000:http"
+ENV PATH=/opt/openedx/venv/bin:/usr/local/bin:/usr/bin PYTHONPATH=/opt/openedx/platform STATIC_ROOT_LMS=/opt/openedx/static STATIC_ROOT_CMS=/opt/openedx/static/studio COMPREHENSIVE_THEME_DIRS=/opt/openedx/themes \
+    PYTHONUNBUFFERED=1 PYTHONWARNINGS=ignore HOME=/tmp LANG=C.UTF-8 TZ=UTC
+WORKDIR /opt/openedx/platform
+EXPOSE 8000 9090
+USER 65532
+ENTRYPOINT ["openedx"]
+CMD ["lms"]

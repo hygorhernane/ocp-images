@@ -14,6 +14,8 @@ root filesystem, locally with Podman and on OpenShift 5.0 under the default `res
 | php-fpm | 8.4.29, 8.3.38, 8.2.37, 8.1.34 | 2 | php of the same version | PHP-FPM for those versions |
 | moodle-fpm | 5.3.2 | 5 | php-fpm 8.4 | Moodle LMS (PHP-FPM; nginx in front) |
 | moodle-fpm | 4.5.17 | 2 | php-fpm 8.3 | Moodle 4.5 LTS |
+| openedx | verawood.2 | 2 | Red Hat Hardened Images `hi/python` 3.12 | Open edX: learning site, Studio, background workers and setup in one image; formulas, fonts and scripts inside, nothing from other companies |
+| openedx-mfe | verawood.2 | 1 | nginx 1.30 | Open edX's newer pages: sign-in, dashboard, courses, course editor, grades |
 | odoo | 20.0 | 3 | Red Hat Hardened Images `hi/python` 3.13 | Odoo Community (ERP/CRM) with wkhtmltopdf for PDF reports |
 | spark | 4.3.0 | 3 | Red Hat Hardened Images `hi/openjdk` 21 runtime | Apache Spark with PySpark; Spark's Kubernetes entrypoint |
 | flink | 2.4.0 | 2 | Red Hat Hardened Images `hi/openjdk` 21 runtime | Apache Flink with Flink's official entrypoint |

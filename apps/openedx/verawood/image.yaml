@@ -1,0 +1,10 @@
+name: openedx
+version: "verawood.2"
+revision: 2
+base: registry.access.redhat.com/hi/python:3.12   # Red Hat Hardened Images; builder: 3.12-builder (the release needs Python 3.12)
+platforms: [linux/amd64, linux/arm64]
+upstream: https://openedx.org
+license: AGPL-3.0-only
+sha256: 1d6d9d8c1f02ac54b4b2b89cdb34d124ae6c50a31fd1c29dca303d5e037bde33   # source archive of openedx-platform release/verawood.2
+external: external.txt   # MathJax, fonts and scripts that Open edX loads from other companies' servers, with SHA-512
+translations: 84b67f3ed676f9459684b5f043d74c13ff2b3222   # openedx-translations at release/verawood.2

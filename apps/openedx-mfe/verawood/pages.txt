@@ -1,0 +1,13 @@
+# Page sets of Open edX release/verawood.2: name, commit of https://github.com/openedx/frontend-app-<name>
+admin-console d94f763923f3b7fc37890bafb1de38c7b2e2f5be
+authn 211cfcb23f9f0a2f1e8e35a5b30db94eca59edd3
+authoring 3287ca73efaf9016a0da241462604dbd9b1a5346
+account 509f7521e17d76037b7d071c84c44772687eedb5
+catalog 0435acd978124f23085bd885f643819b4a7c712d
+communications 8f2e91c6131360293ae2a1a8d2be6d96d45f54a2
+discussions 6e5733031698e03e5bba5fe1dd1e78e04f690741
+gradebook 5d6a46a1372218421920a78eb3a1f3527a4af38c
+learner-dashboard 28a5e70aead327193fd49337586b22033188fb95
+learning 038c8f379a5c280019b03fe38fdda9a4aba2788d
+ora-grading b0d52a5ea2bc1f69b3f3eb254715b2ba36f2f580
+profile da8ddb637ef3b9ea092230199e6a7a02daafe7b0

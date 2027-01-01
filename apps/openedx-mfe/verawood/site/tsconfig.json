@@ -1,0 +1,5 @@
+{
+  "extends": "@openedx/frontend-base/tools/tsconfig.json",
+  "compilerOptions": {"rootDir": ".", "outDir": "dist"},
+  "include": ["src/**/*", "site.config.build.tsx"]
+}
